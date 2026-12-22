@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simple AC Simulator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* Smooth room background transition between neutral, cool, warm, and cozy night mode */
+    .room-bg {
+      background: linear-gradient(180deg, #f3f1ed 0%, #e6e2da 100%);
+      transition: background 1.2s ease, color 0.8s ease;
+      position: relative;
+    }
+
+    .room-bg.night-mode {
+      background: radial-gradient(circle at 50% 18%, #1e293b 0%, #0f172a 55%, #060a14 100%);
+    }
+
+    /* Soft moonlight overlay in night mode */
+    .moon-glow {
+      opacity: 0;
+      transition: opacity 1.2s ease;
+      background: radial-gradient(ellipse at 82% 12%, rgba(148, 163, 184, 0.16) 0%, rgba(56, 189, 248, 0.05) 35%, transparent 65%);
+      pointer-events: none;
+    }
+
+    .room-bg.night-mode .moon-glow {
+      opacity: 1;
+    }
+
+    /* AC louver/flap opening, closing, and swing oscillation */
+    .ac-flap {
+      transform-origin: top center;
+      transform: rotateX(0deg);
+      transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.9s ease;
+    }
+
+    .ac-unit.on .ac-flap {
+      transform: rotateX(-55deg) translateY(3px);
+      box-shadow: 0 6px 12px rgba(15, 23, 42, 0.12);
+    }
+
+    .ac-unit.on.swing .ac-flap {
+      animation: swingFlap 3.2s ease-in-out infinite alternate;
+    }
+
+    @keyframes swingFlap {
+      0% {
+        transform: rotateX(-25deg) translateY(1px);
+      }
+      100% {
+        transform: rotateX(-72deg) translateY(5px);
+      }
+    }
+
+    /* Sweep the airflow slightly when Swing is active */
+    .ac-unit.on.swing .airflow-container {
+      animation: swingAir 3.2s ease-in-out infinite alternate;
+    }
+
+    @keyframes swingAir {
+      0% { transform: skewX(-10deg) translateX(-8px); }
+      100% { transform: skewX(10deg) translateX(8px); }
+    }
+
+    /* Broken AC shaking & error state */
+    .ac-unit.broken .ac-body {
+      animation: acShake 0.45s ease-in-out infinite;
+    }
+
+    .ac-unit.broken .led-display {
+      color: #ef4444 !important;
+      text-shadow: 0 0 10px rgba(239, 68, 68, 0.85) !important;
+      opacity: 1 !important;
+      animation: errorBlink 0.7s steps(2, start) infinite;
+    }
+
+    .ac-unit.broken .power-led {
+      background-color: #ef4444 !important;
+      box-shadow: 0 0 8px rgba(239, 68, 68, 0.9) !important;
+      opacity: 1 !important;
+      animation: errorBlink 0.5s steps(2, start) infinite;
+    }
+
+    .ac-unit.broken .ac-flap {
+      transform: rotateX(-18deg) rotateZ(-2deg) translateY(2px) !important;
+      animation: none !important;
+    }
+
+    .ac-unit.broken .airflow-stream,
+    .ac-unit.broken .cool-mist {
+      opacity: 0 !important;
+      animation: none !important;
+    }
+
+    @keyframes acShake {
+      0%, 100% { transform: translate(0, 0) rotate(0deg); }
+      25% { transform: translate(-2px, 1px) rotate(-0.35deg); }
+      50% { transform: translate(2px, -1px) rotate(0.35deg); }
+      75% { transform: translate(-1px, -1px) rotate(-0.2deg); }
+    }
+
+    @keyframes errorBlink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.25; }
+    }
+
+    /* Broken AC heavy water leak animation */
+    .water-leak {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.45s ease;
+    }
+
+    .ac-unit.broken .water-leak {
+      opacity: 1;
+    }
+
+    .water-drop {
+      position: absolute;
+      top: 0;
+      width: 6px;
+      height: 12px;
+      border-radius: 50% 50% 50% 50% / 65% 65% 35% 35%;
+      background: linear-gradient(180deg, rgba(125, 211, 252, 0.95) 0%, rgba(14, 165, 233, 0.9) 100%);
+      box-shadow: 0 0 6px rgba(56, 189, 248, 0.65);
+      opacity: 0;
+    }
+
+    .ac-unit.broken .water-drop {
+      animation: waterFall var(--drop-duration, 0.9s) cubic-bezier(0.45, 0, 1, 0.65) infinite;
+    }
+
+    .water-stream {
+      position: absolute;
+      top: 0;
+      width: 3px;
+      height: 128px;
+      border-radius: 9999px;
+      background: linear-gradient(180deg, rgba(56, 189, 248, 0.9) 0%, rgba(125, 211, 252, 0.65) 60%, rgba(186, 230, 253, 0.15) 100%);
+      opacity: 0;
+    }
+
+    .ac-unit.broken .water-stream {
+      animation: streamRun 0.65s linear infinite;
+    }
+
+    .water-puddle {
+      opacity: 0;
+      transform: scaleX(0.4);
+      transition: opacity 0.6s ease, transform 1.2s ease;
+      background: radial-gradient(ellipse at center, rgba(14, 165, 233, 0.55) 0%, rgba(56, 189, 248, 0.35) 55%, transparent 78%);
+    }
+
+    .ac-unit.broken .water-puddle {
+      opacity: 1;
+      transform: scaleX(1.15);
+      animation: puddleRipple 2.2s ease-in-out infinite alternate;
+    }
+
+    @keyframes waterFall {
+      0% {
+        opacity: 0;
+        transform: translateY(0) scaleY(0.8);
+      }
+      12% {
+        opacity: 1;
+      }
+      88% {
+        opacity: 0.95;
+      }
+      100% {
+        opacity: 0;
+        transform: translateY(145px) scaleY(1.25);
+      }
+    }
+
+    @keyframes streamRun {
+      0% {
+        opacity: 0.85;
+        transform: translateY(-4px) scaleY(0.95);
+      }
+      50% {
+        opacity: 1;
+        transform: translateY(4px) scaleY(1.05);
+      }
+      100% {
+        opacity: 0.85;
+        transform: translateY(-4px) scaleY(0.95);
+      }
+    }
+
+    @keyframes puddleRipple {
+      0% { transform: scaleX(1.08) scaleY(0.95); }
+      100% { transform: scaleX(1.22) scaleY(1.08); }
+    }
+
+    /* Animated airflow lines */
+    .airflow-stream {
+      position: absolute;
+      top: 0;
+      width: var(--breeze-width, 3px);
+      height: var(--breeze-height, 115px);
+      border-radius: 9999px;
+      background: linear-gradient(to bottom, rgba(125, 211, 252, 0.85), rgba(186, 230, 253, 0.35), transparent);
+      opacity: 0;
+      transform: translateY(-10px) scaleY(0.8);
+      pointer-events: none;
+      --breeze-duration: 2.1s;
+    }
+
+    .ac-unit.mode-dry .airflow-stream {
+      background: linear-gradient(to bottom, rgba(251, 191, 36, 0.6), rgba(253, 230, 138, 0.2), transparent);
+    }
+
+    .ac-unit.mode-fan .airflow-stream {
+      background: linear-gradient(to bottom, rgba(226, 232, 240, 0.7), rgba(203, 213, 225, 0.22), transparent);
+    }
+
+    .ac-unit.mode-auto .airflow-stream {
+      background: linear-gradient(to bottom, rgba(110, 231, 183, 0.68), rgba(167, 243, 208, 0.22), transparent);
+    }
+
+    .ac-unit.on .airflow-stream {
+      animation: breeze var(--breeze-duration) infinite ease-in-out;
+    }
+
+    .room-bg.night-mode .ac-unit.on .airflow-stream {
+      opacity: 0.45;
+    }
+
+    @keyframes breeze {
+      0% {
+        opacity: 0;
+        transform: translateY(-8px) scaleY(0.7);
+      }
+      30% {
+        opacity: 0.8;
+      }
+      75% {
+        opacity: 0.35;
+      }
+      100% {
+        opacity: 0;
+        transform: translateY(115px) scaleY(1.2);
+      }
+    }
+
+    /* Subtle cool mist glow below the flap */
+    .cool-mist {
+      opacity: 0;
+      transition: opacity 1s ease, background 0.8s ease;
+      background: radial-gradient(ellipse at top, rgba(186, 230, 253, 0.55) 0%, rgba(186, 230, 253, 0.15) 45%, transparent 75%);
+    }
+
+    .ac-unit.on .cool-mist {
+      opacity: 1;
+    }
+
+    .room-bg.night-mode .ac-unit.on .cool-mist {
+      opacity: 0.45;
+    }
+
+    .ac-unit.mode-dry .cool-mist {
+      background: radial-gradient(ellipse at top, rgba(253, 230, 138, 0.45) 0%, rgba(254, 243, 199, 0.12) 45%, transparent 75%);
+    }
+
+    .ac-unit.mode-fan .cool-mist {
+      background: radial-gradient(ellipse at top, rgba(226, 232, 240, 0.45) 0%, rgba(226, 232, 240, 0.1) 45%, transparent 75%);
+    }
+
+    /* Digital display on the AC unit */
+    .led-display {
+      color: #334155;
+      text-shadow: none;
+      opacity: 0.18;
+      transition: color 0.4s ease, text-shadow 0.4s ease, opacity 0.6s ease;
+    }
+
+    .ac-unit.on .led-display {
+      color: #38bdf8;
+      text-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
+      opacity: 1;
+    }
+
+    /* In Night Mode, real AC units dim or hide their LED display */
+    .room-bg.night-mode .ac-unit.on .led-display {
+      opacity: 0.08;
+      text-shadow: none;
+    }
+
+    /* Green power LED */
+    .power-led {
+      background-color: #94a3b8;
+      opacity: 0.25;
+      box-shadow: none;
+      transition: all 0.35s ease;
+    }
+
+    .ac-unit.on .power-led {
+      background-color: #22c55e;
+      opacity: 1;
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.85);
+    }
+
+    .room-bg.night-mode .ac-unit.on .power-led {
+      opacity: 0.28;
+      box-shadow: 0 0 4px rgba(34, 197, 94, 0.4);
+    }
+
+    /* Night / Sleep amber LED on AC unit */
+    .sleep-led {
+      background-color: #94a3b8;
+      opacity: 0.15;
+      transition: all 0.4s ease;
+    }
+
+    .room-bg.night-mode .sleep-led {
+      background-color: #f59e0b;
+      opacity: 0.9;
+      box-shadow: 0 0 6px rgba(245, 158, 11, 0.75);
+    }
+
+    /* Realistic AC body shading in Night Mode */
+    .ac-body {
+      transition: background 1s ease, border-color 1s ease, box-shadow 1s ease;
+    }
+
+    .room-bg.night-mode .ac-body {
+      background: linear-gradient(180deg, #334155 0%, #1e293b 70%, #0f172a 100%);
+      border-color: rgba(148, 163, 184, 0.16);
+      box-shadow: 0 24px 50px -15px rgba(0, 0, 0, 0.7);
+    }
+
+    .room-bg.night-mode .ac-flap {
+      background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
+      border-color: rgba(148, 163, 184, 0.2);
+    }
+
+    /* Handheld Remote Control */
+    .remote-body {
+      background: linear-gradient(160deg, #f8fafc 0%, #e2e8f0 100%);
+      box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      transition: background 0.9s ease, box-shadow 0.9s ease, border-color 0.9s ease;
+    }
+
+    .room-bg.night-mode .remote-body {
+      background: linear-gradient(160deg, #1e293b 0%, #0f172a 100%);
+      border-color: rgba(148, 163, 184, 0.2);
+      box-shadow: 0 24px 52px -12px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    /* Remote LCD screen */
+    .remote-lcd {
+      background: linear-gradient(180deg, #c7d5c2 0%, #b7c7b1 100%);
+      color: #1e293b;
+      box-shadow: inset 0 2px 6px rgba(15, 23, 42, 0.18);
+      transition: background 0.6s ease, box-shadow 0.6s ease, color 0.6s ease;
+    }
+
+    /* Soft authentic green/amber backlight when Night Mode is active */
+    .room-bg.night-mode .remote-lcd {
+      background: linear-gradient(180deg, #d9f99d 0%, #bef264 100%);
+      color: #0f172a;
+      box-shadow:
+        inset 0 2px 6px rgba(15, 23, 42, 0.2),
+        0 0 22px rgba(163, 230, 53, 0.42),
+        0 0 8px rgba(250, 204, 21, 0.25);
+    }
+
+    .remote-btn {
+      transition: transform 0.1s ease, box-shadow 0.18s ease, background-color 0.25s ease, color 0.25s ease;
+    }
+
+    .remote-btn:active {
+      transform: scale(0.93);
+    }
+
+    .room-bg.night-mode .remote-key {
+      background-color: #334155;
+      color: #e2e8f0;
+      border-color: rgba(148, 163, 184, 0.22);
+    }
+
+    .room-bg.night-mode .remote-key:hover {
+      background-color: #475569;
+    }
+  </style>
+</head>
+<body class="room-bg min-h-screen flex flex-col items-center justify-between py-8 sm:py-10 px-4 overflow-x-hidden select-none">
+
+  <!-- Soft Moonlight Ambient Glow -->
+  <div class="moon-glow fixed inset-0 z-0"></div>
+
+  <!-- Top Utility Bar -->
+  <div class="relative z-20 w-full max-w-xl flex items-center justify-between text-xs font-medium text-slate-500">
+    <span id="ambientBadge" class="px-3 py-1 rounded-full bg-white/70 border border-slate-200/70 backdrop-blur-sm transition-colors duration-500">
+      Room: Normal
+    </span>
+    <button
+      id="soundToggleBtn"
+      type="button"
+      class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/70 hover:bg-white border border-slate-200/70 backdrop-blur-sm transition-all duration-300"
+      title="Toggle fan sound"
+    >
+      <span id="soundIcon">🔊</span>
+      <span id="soundLabel">Sound ON</span>
+    </button>
+  </div>
+
+  <!-- Top Section: Wall-Mounted Air Conditioner -->
+  <div class="relative z-10 w-full max-w-xl flex flex-col items-center mt-4 sm:mt-6">
+    <div id="acUnit" class="ac-unit relative w-full max-w-md sm:max-w-lg" style="perspective: 900px;">
+      
+      <!-- AC Main Body -->
+      <div class="ac-body relative z-20 w-full h-36 sm:h-40 rounded-2xl bg-gradient-to-b from-white via-slate-50 to-slate-200 border border-white/80 shadow-[0_22px_40px_-15px_rgba(15,23,42,0.18)] flex flex-col justify-between overflow-hidden">
+        
+        <!-- Subtle top highlight line -->
+        <div class="w-full h-1 bg-white/60"></div>
+
+        <!-- Front Panel Details -->
+        <div class="flex items-center justify-between px-6 sm:px-8 pt-2">
+          <!-- Minimal Brand Label -->
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-sky-400/80"></span>
+            <span class="text-[11px] font-semibold tracking-[0.22em] text-slate-400 uppercase">AirCool Inverter</span>
+          </div>
+          
+          <!-- Digital Display & LED Indicators -->
+          <div class="flex items-center gap-2.5 bg-slate-900/10 px-3 py-1.5 rounded-lg border border-slate-400/20">
+            <span id="acTempDisplay" class="led-display font-mono text-lg sm:text-xl font-bold tracking-wider leading-none">24°C</span>
+            <div class="flex flex-col items-center gap-1">
+              <span class="power-led w-2 h-2 rounded-full inline-block" title="Power LED"></span>
+              <span class="sleep-led w-2 h-2 rounded-full inline-block" title="Night Mode LED"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel Seam Line -->
+        <div class="w-full border-t border-slate-300/40 mb-1"></div>
+
+        <!-- Bottom Vent & Animated Flap -->
+        <div class="relative w-full h-10 bg-slate-900/90 flex items-start justify-center px-3">
+          <!-- Inner vent slats -->
+          <div class="w-full h-full flex flex-col justify-center gap-1.5 opacity-40">
+            <div class="w-full h-[2px] bg-slate-500 rounded"></div>
+            <div class="w-full h-[2px] bg-slate-500 rounded"></div>
+          </div>
+
+          <!-- Louver / Flap -->
+          <div class="ac-flap absolute inset-x-2 top-0 h-8 rounded-b-lg bg-gradient-to-b from-slate-100 to-slate-200 border-t border-slate-300/70"></div>
+        </div>
+      </div>
+
+      <!-- Airflow Mist & Lines Container -->
+      <div class="relative z-10 w-full h-36 -mt-1 flex justify-center pointer-events-none">
+        <!-- Soft Cool Mist Glow -->
+        <div class="cool-mist absolute inset-x-4 top-0 h-32 rounded-b-full"></div>
+
+        <!-- Animated Air Streams -->
+        <div class="airflow-container relative w-[84%] h-full">
+          <div class="airflow-stream" style="left: 8%;  animation-delay: 0.0s;"></div>
+          <div class="airflow-stream" style="left: 20%; animation-delay: 0.55s; height: 125px;"></div>
+          <div class="airflow-stream" style="left: 33%; animation-delay: 0.25s;"></div>
+          <div class="airflow-stream" style="left: 46%; animation-delay: 0.85s; height: 130px;"></div>
+          <div class="airflow-stream" style="left: 58%; animation-delay: 0.15s;"></div>
+          <div class="airflow-stream" style="left: 71%; animation-delay: 0.7s;  height: 120px;"></div>
+          <div class="airflow-stream" style="left: 84%; animation-delay: 0.4s;"></div>
+          <div class="airflow-stream" style="left: 94%; animation-delay: 1.05s;"></div>
+        </div>
+
+        <!-- Heavy Water Leak Effect (visible when AC is broken) -->
+        <div class="water-leak absolute inset-x-0 top-0 h-40 flex justify-center">
+          <div class="relative w-[84%] h-full">
+            <!-- Continuous running water streams -->
+            <div class="water-stream" style="left: 16%; animation-delay: 0.0s;"></div>
+            <div class="water-stream" style="left: 44%; animation-delay: 0.2s; width: 4px;"></div>
+            <div class="water-stream" style="left: 72%; animation-delay: 0.35s;"></div>
+
+            <!-- Lots of falling water drops -->
+            <div class="water-drop" style="left: 9%;  --drop-duration: 0.78s; animation-delay: 0.0s;"></div>
+            <div class="water-drop" style="left: 22%; --drop-duration: 0.92s; animation-delay: 0.18s;"></div>
+            <div class="water-drop" style="left: 31%; --drop-duration: 0.7s;  animation-delay: 0.4s;"></div>
+            <div class="water-drop" style="left: 40%; --drop-duration: 0.85s; animation-delay: 0.12s;"></div>
+            <div class="water-drop" style="left: 52%; --drop-duration: 0.74s; animation-delay: 0.3s;"></div>
+            <div class="water-drop" style="left: 61%; --drop-duration: 0.95s; animation-delay: 0.05s;"></div>
+            <div class="water-drop" style="left: 68%; --drop-duration: 0.68s; animation-delay: 0.52s;"></div>
+            <div class="water-drop" style="left: 79%; --drop-duration: 0.82s; animation-delay: 0.24s;"></div>
+            <div class="water-drop" style="left: 88%; --drop-duration: 0.76s; animation-delay: 0.46s;"></div>
+          </div>
+
+          <!-- Growing water puddle underneath -->
+          <div class="water-puddle absolute -bottom-3 w-4/5 h-8 rounded-full"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Bottom Section: Detailed Realistic AC Remote Control -->
+  <div class="relative z-20 w-full max-w-[290px] remote-body rounded-[2rem] border border-white/80 p-5 flex flex-col gap-4 mb-2">
+    
+    <!-- Top IR Emitter Accent -->
+    <div class="flex justify-center -mt-1 mb-0.5">
+      <div class="w-10 h-1.5 rounded-full bg-slate-800/75"></div>
+    </div>
+
+    <!-- LCD Screen -->
+    <div class="remote-lcd w-full rounded-xl border border-slate-500/30 p-3.5 flex flex-col justify-between min-h-[112px]">
+      <!-- Top Row: Mode & Night Icon -->
+      <div class="flex items-center justify-between text-[11px] font-bold tracking-wider uppercase opacity-80">
+        <span id="lcdMode">❄ COOL</span>
+        <div class="flex items-center gap-2">
+          <span id="lcdSwing" class="opacity-25 transition-opacity">⇅</span>
+          <span id="lcdNight" class="opacity-20 transition-opacity">🌙</span>
+        </div>
+      </div>
+
+      <!-- Center Row: Large Temperature -->
+      <div class="flex items-end justify-between my-1">
+        <div id="lcdPowerState" class="text-[11px] font-bold tracking-widest opacity-60">OFF</div>
+        <div class="flex items-start leading-none font-mono font-bold">
+          <span id="lcdTemp" class="text-5xl tracking-tight">24</span>
+          <span class="text-lg mt-1">°C</span>
+        </div>
+      </div>
+
+      <!-- Bottom Row: Fan Speed Bars -->
+      <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider opacity-80">
+        <span>FAN: <span id="lcdFanText">MED</span></span>
+        <div class="flex items-end gap-1 h-3.5" id="lcdFanBars">
+          <span class="w-1.5 h-1.5 rounded-sm bg-current"></span>
+          <span class="w-1.5 h-2.5 rounded-sm bg-current"></span>
+          <span class="w-1.5 h-3.5 rounded-sm bg-current opacity-25"></span>
+          <span class="w-1.5 h-3.5 rounded-sm bg-current opacity-25"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Controls Row: Power & Temp +/- -->
+    <div class="grid grid-cols-3 gap-2.5 items-center">
+      <!-- Power Button -->
+      <button
+        id="powerBtn"
+        type="button"
+        aria-label="Toggle Air Conditioner Power"
+        class="remote-btn col-span-1 h-14 rounded-2xl bg-orange-500 hover:bg-orange-400 text-white shadow-md flex flex-col items-center justify-center gap-0.5 focus:outline-none focus:ring-2 focus:ring-orange-300"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5.636 5.636a9 9 0 1012.728 0M12 3v9" />
+        </svg>
+        <span class="text-[9px] font-bold tracking-wider uppercase">Power</span>
+      </button>
+
+      <!-- Temp Up / Down -->
+      <div class="col-span-2 grid grid-cols-2 gap-2">
+        <button
+          id="tempDownBtn"
+          type="button"
+          class="remote-btn remote-key h-14 rounded-2xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-sm flex flex-col items-center justify-center"
+        >
+          <span class="text-xl font-bold leading-none">−</span>
+          <span class="text-[9px] font-semibold tracking-wider uppercase opacity-70 mt-0.5">Temp</span>
+        </button>
+        <button
+          id="tempUpBtn"
+          type="button"
+          class="remote-btn remote-key h-14 rounded-2xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-sm flex flex-col items-center justify-center"
+        >
+          <span class="text-xl font-bold leading-none">+</span>
+          <span class="text-[9px] font-semibold tracking-wider uppercase opacity-70 mt-0.5">Temp</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Secondary Controls Grid: Mode, Fan, Swing, Night -->
+    <div class="grid grid-cols-2 gap-2.5">
+      <button
+        id="modeBtn"
+        type="button"
+        class="remote-btn remote-key py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-sm text-xs font-semibold tracking-wide"
+      >
+        MODE
+      </button>
+      <button
+        id="fanBtn"
+        type="button"
+        class="remote-btn remote-key py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-sm text-xs font-semibold tracking-wide"
+      >
+        FAN
+      </button>
+      <button
+        id="swingBtn"
+        type="button"
+        class="remote-btn remote-key py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-sm text-xs font-semibold tracking-wide"
+      >
+        SWING ⇅
+      </button>
+      <button
+        id="nightBtn"
+        type="button"
+        class="remote-btn remote-key py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-sm text-xs font-semibold tracking-wide flex items-center justify-center gap-1"
+      >
+        <span>🌙</span> SLEEP
+      </button>
+    </div>
+
+    <!-- Broken / Doesn't Work Button -->
+    <button
+      id="brokenBtn"
+      type="button"
+      class="remote-btn w-full py-2.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-600 dark:text-red-400 border border-red-400/40 shadow-sm text-xs font-bold tracking-wider uppercase flex items-center justify-center gap-1.5"
+    >
+      <span>⚠️</span> BROKEN (DOESN'T WORK)
+    </button>
+
+    <div class="text-[10px] text-center opacity-55 tracking-wide pt-0.5 text-slate-500">
+      AirCool Remote · Press 🌙 for Night Mode
+    </div>
+  </div>
+
+  <script>
+    // State
+    let isOn = false;
+    let temp = 24; // 16°C to 30°C
+    const modes = [
+      { key: 'cool', label: '❄ COOL' },
+      { key: 'dry',  label: '💧 DRY' },
+      { key: 'fan',  label: '🌀 FAN' },
+      { key: 'auto', label: 'AUTO' }
+    ];
+    let modeIndex = 0;
+
+    const fanSpeeds = [
+      { key: 'low',   label: 'LOW',   bars: 1, duration: '3.0s', gain: 0.025 },
+      { key: 'med',   label: 'MED',   bars: 2, duration: '2.1s', gain: 0.045 },
+      { key: 'high',  label: 'HIGH',  bars: 3, duration: '1.4s', gain: 0.075 },
+      { key: 'turbo', label: 'TURBO', bars: 4, duration: '0.85s', gain: 0.11 }
+    ];
+    let fanIndex = 1; // MED
+
+    let isSwing = false;
+    let isNightMode = false;
+    let isMuted = false;
+    let isBroken = false;
+
+    // Web Audio API
+    let audioCtx = null;
+    let fanNoiseNode = null;
+    let fanGainNode = null;
+    let fanFilterNode = null;
+
+    // DOM Elements
+    const body = document.body;
+    const acUnit = document.getElementById('acUnit');
+    const acTempDisplay = document.getElementById('acTempDisplay');
+    const ambientBadge = document.getElementById('ambientBadge');
+    const soundToggleBtn = document.getElementById('soundToggleBtn');
+    const soundIcon = document.getElementById('soundIcon');
+    const soundLabel = document.getElementById('soundLabel');
+
+    // Remote LCD Elements
+    const lcdMode = document.getElementById('lcdMode');
+    const lcdSwing = document.getElementById('lcdSwing');
+    const lcdNight = document.getElementById('lcdNight');
+    const lcdPowerState = document.getElementById('lcdPowerState');
+    const lcdTemp = document.getElementById('lcdTemp');
+    const lcdFanText = document.getElementById('lcdFanText');
+    const lcdFanBars = document.getElementById('lcdFanBars').children;
+
+    // Remote Buttons
+    const powerBtn = document.getElementById('powerBtn');
+    const tempUpBtn = document.getElementById('tempUpBtn');
+    const tempDownBtn = document.getElementById('tempDownBtn');
+    const modeBtn = document.getElementById('modeBtn');
+    const fanBtn = document.getElementById('fanBtn');
+    const swingBtn = document.getElementById('swingBtn');
+    const nightBtn = document.getElementById('nightBtn');
+    const brokenBtn = document.getElementById('brokenBtn');
+
+    /**
+     * Initialize or resume the Web Audio API context safely on user interaction.
+     */
+    function getAudioContext() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContextClass();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      return audioCtx;
+    }
+
+    /**
+     * Play a single crisp electronic beep.
+     * @param {AudioContext} ctx
+     * @param {number} frequency - Pitch in Hz
+     * @param {number} startTime - When to start relative to ctx.currentTime
+     * @param {number} duration - Length of the beep in seconds
+     * @param {number} volume - Peak gain (0.0 to 1.0)
+     */
+    function playTone(ctx, frequency, startTime, duration, volume = 0.14) {
+      const oscillator = ctx.createOscillator();
+      const gainNode = ctx.createGain();
+
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(frequency, startTime);
+
+      // Smooth quick envelope to prevent clicking artifacts
+      gainNode.gain.setValueAtTime(0.0001, startTime);
+      gainNode.gain.linearRampToValueAtTime(volume, startTime + 0.008);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+      oscillator.connect(gainNode);
+      gainNode.connect(ctx.destination);
+
+      oscillator.start(startTime);
+      oscillator.stop(startTime + duration + 0.01);
+    }
+
+    /**
+     * Play authentic AC "beep-beep" sounds for ON and OFF.
+     * @param {boolean} turningOn
+     */
+    function playAcBeep(turningOn) {
+      try {
+        const ctx = getAudioContext();
+        const now = ctx.currentTime;
+
+        if (turningOn) {
+          // Crisp higher-pitched double beep ("bíp-bíp") when turning ON
+          playTone(ctx, 2100, now, 0.08, 0.15);
+          playTone(ctx, 2350, now + 0.11, 0.09, 0.15);
+        } else {
+          // Slightly lower double beep when turning OFF
+          playTone(ctx, 1850, now, 0.08, 0.13);
+          playTone(ctx, 1550, now + 0.11, 0.12, 0.12);
+        }
+      } catch (err) {
+        console.warn('Audio playback could not start:', err);
+      }
+    }
+
+    /**
+     * Play authentic AC "beep-beep" sounds for ON/OFF or single beep for remote buttons.
+     * @param {'on' | 'off' | 'click'} type
+     */
+    function playAcBeep(type) {
+      if (isMuted) return;
+      try {
+        const ctx = getAudioContext();
+        const now = ctx.currentTime;
+
+        if (type === 'on') {
+          playTone(ctx, 2100, now, 0.08, 0.14);
+          playTone(ctx, 2350, now + 0.11, 0.09, 0.14);
+        } else if (type === 'off') {
+          playTone(ctx, 1850, now, 0.08, 0.12);
+          playTone(ctx, 1550, now + 0.11, 0.12, 0.11);
+        } else if (type === 'error') {
+          // Sad/broken triple error beep
+          playTone(ctx, 420, now, 0.12, 0.16);
+          playTone(ctx, 320, now + 0.15, 0.12, 0.16);
+          playTone(ctx, 220, now + 0.30, 0.22, 0.16);
+        } else {
+          // Crisp single button beep
+          playTone(ctx, 2250, now, 0.055, 0.09);
+        }
+      } catch (err) {
+        console.warn('Audio playback could not start:', err);
+      }
+    }
+
+    /**
+     * Initialize a soft filtered white-noise loop for the AC fan hum.
+     */
+    function ensureFanNoise() {
+      const ctx = getAudioContext();
+      if (fanNoiseNode) return;
+
+      const bufferSize = ctx.sampleRate * 2;
+      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const output = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        output[i] = Math.random() * 2 - 1;
+      }
+
+      fanNoiseNode = ctx.createBufferSource();
+      fanNoiseNode.buffer = noiseBuffer;
+      fanNoiseNode.loop = true;
+
+      fanFilterNode = ctx.createBiquadFilter();
+      fanFilterNode.type = 'lowpass';
+      fanFilterNode.frequency.value = 520;
+
+      fanGainNode = ctx.createGain();
+      fanGainNode.gain.value = 0.0001;
+
+      fanNoiseNode.connect(fanFilterNode);
+      fanFilterNode.connect(fanGainNode);
+      fanGainNode.connect(ctx.destination);
+      fanNoiseNode.start();
+    }
+
+    /**
+     * Smoothly adjust the fan hum volume and tone based on ON state, fan speed, night mode, and mute.
+     */
+    function updateFanSound() {
+      if (!audioCtx || !fanGainNode) return;
+      const now = audioCtx.currentTime;
+
+      if (!isOn || isMuted || isBroken) {
+        fanGainNode.gain.setTargetAtTime(0.0001, now, 0.25);
+        return;
+      }
+
+      const speed = fanSpeeds[fanIndex];
+      const targetGain = isNightMode ? speed.gain * 0.45 : speed.gain;
+      const targetFreq = isNightMode ? 340 : 480 + fanIndex * 160;
+
+      fanGainNode.gain.setTargetAtTime(targetGain, now, 0.35);
+      fanFilterNode.frequency.setTargetAtTime(targetFreq, now, 0.35);
+    }
+
+    /**
+     * Update the ambient room background based on temperature and Night Mode.
+     */
+    function updateRoomAmbient() {
+      body.classList.toggle('night-mode', isNightMode);
+
+      if (isBroken) {
+        if (!isNightMode) {
+          body.style.background = 'linear-gradient(180deg, #fee2e2 0%, #fef2f2 55%, #f3f1ed 100%)';
+        }
+        ambientBadge.textContent = '⚠️ Error E1 · AC Broken!';
+        ambientBadge.className = 'px-3 py-1 rounded-full bg-red-500/20 text-red-600 border border-red-400/40 backdrop-blur-sm transition-colors duration-500';
+        return;
+      }
+
+      if (isNightMode) {
+        body.style.background = '';
+        ambientBadge.textContent = '🌙 Night Mode · Sleep';
+        ambientBadge.className = 'px-3 py-1 rounded-full bg-slate-800/80 text-slate-200 border border-slate-700 backdrop-blur-sm transition-colors duration-500';
+        soundToggleBtn.className = 'flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700 backdrop-blur-sm transition-all duration-300';
+        return;
+      }
+
+      ambientBadge.className = 'px-3 py-1 rounded-full bg-white/70 text-slate-600 border border-slate-200/70 backdrop-blur-sm transition-colors duration-500';
+      soundToggleBtn.className = 'flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/70 hover:bg-white text-slate-600 border border-slate-200/70 backdrop-blur-sm transition-all duration-300';
+
+      if (!isOn) {
+        body.style.background = 'linear-gradient(180deg, #f3f1ed 0%, #e6e2da 100%)';
+        ambientBadge.textContent = 'Room: Standby';
+        return;
+      }
+
+      const currentMode = modes[modeIndex].key;
+      if (currentMode === 'dry') {
+        body.style.background = 'linear-gradient(180deg, #fef3c7 0%, #fffbeb 55%, #ede9e0 100%)';
+        ambientBadge.textContent = `💧 DRY Mode · Dehumidifying (${temp}°C)`;
+      } else if (currentMode === 'fan') {
+        body.style.background = 'linear-gradient(180deg, #e2e8f0 0%, #f1f5f9 55%, #e6e9ec 100%)';
+        ambientBadge.textContent = `🌀 FAN Mode · ${fanSpeeds[fanIndex].label}`;
+      } else if (currentMode === 'auto') {
+        body.style.background = 'linear-gradient(180deg, #d1fae5 0%, #ecfdf5 55%, #e6efe9 100%)';
+        ambientBadge.textContent = `AUTO Mode · Balanced (${temp}°C)`;
+      } else if (temp <= 20) {
+        body.style.background = 'linear-gradient(180deg, #bae6fd 0%, #e0f2fe 55%, #dbeafe 100%)';
+        ambientBadge.textContent = `❄ COOL · Chilly (${temp}°C)`;
+      } else if (temp <= 26) {
+        body.style.background = 'linear-gradient(180deg, #e0f2fe 0%, #f0f9ff 55%, #e2ecf2 100%)';
+        ambientBadge.textContent = `❄ COOL · Comfortable (${temp}°C)`;
+      } else {
+        body.style.background = 'linear-gradient(180deg, #fef3c7 0%, #fffbeb 55%, #ede9e0 100%)';
+        ambientBadge.textContent = `❄ COOL · Mild (${temp}°C)`;
+      }
+    }
+
+    /**
+     * Render all UI elements to match the current AC state.
+     */
+    function renderUI() {
+      const currentMode = modes[modeIndex];
+      const currentFan = fanSpeeds[fanIndex];
+
+      // AC Unit classes
+      acUnit.classList.toggle('on', isOn && !isBroken);
+      acUnit.classList.toggle('swing', isSwing && !isBroken);
+      acUnit.classList.toggle('broken', isBroken);
+      acUnit.classList.remove('mode-cool', 'mode-dry', 'mode-fan', 'mode-auto');
+      acUnit.classList.add(`mode-${currentMode.key}`);
+
+      // Airflow speed, thickness, and length based on Fan speed
+      const breezeWidth = `${2 + fanIndex * 1.5}px`;
+      const breezeHeight = `${95 + fanIndex * 22}px`;
+      document.querySelectorAll('.airflow-stream').forEach((stream) => {
+        stream.style.setProperty('--breeze-duration', isNightMode ? '3.4s' : currentFan.duration);
+        stream.style.setProperty('--breeze-width', breezeWidth);
+        stream.style.setProperty('--breeze-height', breezeHeight);
+      });
+
+      // Displays
+      if (isBroken) {
+        acTempDisplay.textContent = 'E1';
+        lcdTemp.textContent = 'E1';
+        lcdPowerState.textContent = 'ERR';
+        lcdPowerState.style.opacity = '1';
+        brokenBtn.innerHTML = '<span>🔧</span> FIX AIRCOOL';
+      } else {
+        acTempDisplay.textContent = `${temp}°C`;
+        lcdTemp.textContent = `${temp}`;
+        lcdPowerState.textContent = isOn ? 'ON' : 'OFF';
+        lcdPowerState.style.opacity = isOn ? '1' : '0.45';
+        brokenBtn.innerHTML = '<span>⚠️</span> BROKEN (DOESN\'T WORK)';
+      }
+      lcdMode.textContent = currentMode.label;
+      lcdFanText.textContent = currentFan.label;
+
+      // Fan bars
+      for (let i = 0; i < lcdFanBars.length; i++) {
+        lcdFanBars[i].style.opacity = i < currentFan.bars ? '1' : '0.2';
+      }
+
+      // Swing & Night indicators
+      lcdSwing.style.opacity = isSwing ? '1' : '0.2';
+      lcdNight.style.opacity = isNightMode ? '1' : '0.2';
+
+      updateRoomAmbient();
+      updateFanSound();
+    }
+
+    // Event Handlers
+    powerBtn.addEventListener('click', () => {
+      if (isBroken) {
+        playAcBeep('error');
+        return;
+      }
+      ensureFanNoise();
+      isOn = !isOn;
+      playAcBeep(isOn ? 'on' : 'off');
+      renderUI();
+    });
+
+    tempUpBtn.addEventListener('click', () => {
+      if (isBroken) { playAcBeep('error'); return; }
+      if (temp < 30) temp++;
+      playAcBeep('click');
+      renderUI();
+    });
+
+    tempDownBtn.addEventListener('click', () => {
+      if (isBroken) { playAcBeep('error'); return; }
+      if (temp > 16) temp--;
+      playAcBeep('click');
+      renderUI();
+    });
+
+    modeBtn.addEventListener('click', () => {
+      if (isBroken) { playAcBeep('error'); return; }
+      modeIndex = (modeIndex + 1) % modes.length;
+      playAcBeep('click');
+      renderUI();
+    });
+
+    fanBtn.addEventListener('click', () => {
+      if (isBroken) { playAcBeep('error'); return; }
+      fanIndex = (fanIndex + 1) % fanSpeeds.length;
+      playAcBeep('click');
+      renderUI();
+    });
+
+    swingBtn.addEventListener('click', () => {
+      if (isBroken) { playAcBeep('error'); return; }
+      isSwing = !isSwing;
+      playAcBeep('click');
+      renderUI();
+    });
+
+    nightBtn.addEventListener('click', () => {
+      isNightMode = !isNightMode;
+      playAcBeep('click');
+      renderUI();
+    });
+
+    brokenBtn.addEventListener('click', () => {
+      isBroken = !isBroken;
+      if (isBroken) {
+        isOn = false;
+        playAcBeep('error');
+      } else {
+        playAcBeep('on');
+      }
+      renderUI();
+    });
+
+    soundToggleBtn.addEventListener('click', () => {
+      isMuted = !isMuted;
+      soundIcon.textContent = isMuted ? '🔇' : '🔊';
+      soundLabel.textContent = isMuted ? 'Muted' : 'Sound ON';
+      updateFanSound();
+    });
+
+    // Initial render
+    renderUI();
+  </script>
+</body>
+</html>
