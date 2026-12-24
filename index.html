@@ -398,33 +398,37 @@
     }
 
     .seat-stage {
-      height: 168px;
+      height: 110px;
     }
 
     .chair {
       position: absolute;
-      bottom: 10px;
-      width: 52px;
-      height: 22px;
-      margin-left: -26px;
-      border-radius: 8px 8px 5px 5px;
-      background: linear-gradient(180deg, #e2e8f0 0%, #94a3b8 100%);
-      box-shadow: 0 9px 0 #64748b;
-    }
-
-    .chair::before {
-      content: '';
-      position: absolute;
-      left: 5px;
-      right: 5px;
-      top: -18px;
-      height: 20px;
-      border-radius: 7px 7px 2px 2px;
+      bottom: 14px;
+      width: 46px;
+      height: 30px;
+      margin-left: -23px;
+      border-radius: 12px 12px 4px 4px;
       background: linear-gradient(180deg, #cbd5e1 0%, #94a3b8 100%);
+      box-shadow: 0 8px 0 #64748b;
+      z-index: 3;
     }
 
-    .room-bg.night-mode .chair,
-    .room-bg.night-mode .chair::before {
+    #alarmLayer { background: #dc2626; opacity: 0; animation: strobe .8s steps(2) infinite; }
+    @keyframes strobe { 50% { opacity: .35; } }
+    .alarm .person.sitting { animation: panic .25s ease-in-out infinite alternate; }
+    @keyframes panic { from { transform: translate(-3px, 0); } to { transform: translate(3px, -5px); } }
+    #alarmBanner { animation: pulse-banner .8s ease-in-out infinite alternate; overflow-wrap: anywhere; }
+    @keyframes pulse-banner { to { transform: scale(1.04); } }
+    @media (prefers-reduced-motion: reduce) { #alarmLayer { animation: none; opacity: .25; } .alarm .person.sitting, #alarmBanner { animation: none; } }
+
+    #monitorScreen > * {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      object-fit: contain;
+    }
+
+    .room-bg.night-mode .chair {
       background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
       box-shadow: 0 9px 0 #0f172a;
     }
@@ -506,6 +510,7 @@
     }
 
     .person.sitting .person-legs {
+      visibility: hidden;
       height: 8px;
     }
 
@@ -690,6 +695,31 @@
 
     </div>
   </div>
+
+  <div class="relative z-20 w-full max-w-xl flex flex-col gap-2">
+    <div class="rounded-xl bg-slate-900 p-2 shadow-xl">
+      <div id="monitorScreen" class="aspect-video w-full overflow-hidden rounded-md bg-black flex items-center justify-center text-sm text-slate-400">Monitor is off</div>
+    </div>
+    <div class="flex flex-wrap gap-2 text-xs">
+      <input id="mediaInput" type="url" maxlength="500" placeholder="YouTube, image or MP4 link" aria-label="Link" class="flex-[2] min-w-0 select-text rounded-full border border-slate-200 bg-white/90 px-4 py-2 text-slate-800">
+      <input id="titleInput" maxlength="80" placeholder="Title (optional)" aria-label="Title" class="flex-1 min-w-0 select-text rounded-full border border-slate-200 bg-white/90 px-4 py-2 text-slate-800">
+      <button id="mediaShowBtn" type="button" class="rounded-full bg-sky-600 px-4 py-2 font-bold text-white">Add to queue</button>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <button id="nextBtn" type="button" class="rounded-full border border-slate-200 bg-white/90 px-3 py-2 font-bold text-slate-700">Next ⏭</button>
+      <button id="tvMuteBtn" type="button" class="rounded-full border border-slate-200 bg-white/90 px-3 py-2 font-bold text-slate-700"></button>
+      <button id="loopBtn" type="button" class="rounded-full border border-slate-200 bg-white/90 px-3 py-2 font-bold text-slate-700"></button>
+      <input id="volumeInput" type="range" min="0" max="100" aria-label="TV volume" class="flex-1">
+      <button id="fireBtn" type="button" class="rounded-full bg-red-600 px-4 py-2 font-bold text-white">🚨 FIRE ALARM</button>
+    </div>
+    <ul id="queueList" class="max-h-44 overflow-y-auto flex flex-col gap-1 text-xs"></ul>
+  </div>
+  <div id="alarmLayer" class="hidden fixed inset-0 z-30 pointer-events-none"></div>
+  <div id="alarmBanner" role="alert" class="hidden fixed top-3 inset-x-4 z-40 mx-auto max-w-md rounded-2xl bg-red-600 p-3 text-center font-bold text-white">
+    <span id="alarmText"></span>
+    <button id="alarmResetBtn" type="button" class="ml-2 rounded-full bg-white px-3 py-1 text-xs text-red-700">Reset alarm</button>
+  </div>
+  <div id="toast" role="status" class="hidden fixed bottom-4 inset-x-4 z-50 mx-auto max-w-sm rounded-xl bg-slate-900 p-3 text-center text-sm text-white"></div>
 
   <div id="seatStage" class="seat-stage relative z-10 w-full max-w-xl">
     <div id="chairLayer"></div>
@@ -1179,6 +1209,192 @@
       return `${adjective} ${noun}`;
     }
 
+function parseMedia(raw) {
+  if (typeof raw !== 'string' || raw.length > 500) return null;
+  let url;
+  try { url = new URL(raw.trim()); } catch { return null; }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
+  const host = url.hostname.replace(/\.$/, '');
+  if (host.startsWith('[') || /(^|\.)(localhost|local)$/.test(host)
+    || /^(0|10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(host)) return null;
+  const yt = host.replace(/^(www|m|music)\./, '');
+  let id = null;
+  if (yt === 'youtu.be') id = url.pathname.slice(1);
+  if (yt === 'youtube.com') id = url.searchParams.get('v') || (url.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/) || [])[1];
+  if (id) return /^[a-zA-Z0-9_-]{11}$/.test(id) ? { type: 'youtube', url: url.href, videoId: id } : null;
+  return { type: /\.(mp4|webm|ogg)$/i.test(url.pathname) ? 'video' : 'image', url: url.href };
+}
+
+    const $ = (id) => document.getElementById(id);
+    const monitorScreen = $('monitorScreen');
+    let tv = null, clockOffset = 0, mediaKey = '', player = null, sirenTimer = null, toastTimer = null, alarmById = null;
+    const serverNow = () => Date.now() + clockOffset;
+    const currentItem = () => tv && tv.queue[tv.currentIndex];
+
+    function toast(text) {
+      $('toast').textContent = text;
+      $('toast').classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 3000);
+    }
+
+    function ytCommand(func, args = []) {
+      player?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), 'https://www.youtube-nocookie.com');
+    }
+
+    function applyVolume() {
+      if (!player || !tv) return;
+      if (player.tagName === 'VIDEO') {
+        player.volume = tv.volume / 100;
+        player.muted = tv.muted;
+      } else if (player.tagName === 'IFRAME') {
+        ytCommand('setVolume', [tv.volume]);
+        ytCommand(tv.muted ? 'mute' : 'unMute');
+      }
+    }
+
+    function reportDuration(id, sec) {
+      const item = currentItem();
+      if (item && item.id === id && !item.durationSec && sec > 0) {
+        item.durationSec = sec;
+        send({ type: 'duration', id, durationSec: sec });
+      }
+    }
+
+    window.addEventListener('message', (event) => {
+      if (!player || event.source !== player.contentWindow || event.origin !== 'https://www.youtube-nocookie.com') return;
+      let data;
+      try { data = JSON.parse(event.data); } catch { return; }
+      if (data.event === 'onReady') applyVolume();
+      if (data.info?.duration) reportDuration(player.dataset.id, data.info.duration);
+    });
+
+    function renderScreen() {
+      const item = currentItem();
+      const key = item ? `${item.id}|${tv.startedAt}` : '';
+      if (key === mediaKey) return applyVolume();
+      mediaKey = key;
+      player = null;
+      const media = item && parseMedia(item.url);
+      if (!media) return monitorScreen.replaceChildren('Monitor is off');
+      const elapsed = Math.max(0, Math.floor((serverNow() - tv.startedAt) / 1000));
+      const el = document.createElement({ youtube: 'iframe', video: 'video', image: 'img' }[media.type]);
+      el.dataset.id = item.id;
+      if (media.type === 'youtube') {
+        el.allow = 'autoplay; encrypted-media; fullscreen';
+        el.referrerPolicy = 'strict-origin-when-cross-origin'; // YouTube refuses to play with no referrer
+        el.title = 'Room TV';
+        el.addEventListener('load', () => el.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), 'https://www.youtube-nocookie.com'));
+        el.src = `https://www.youtube-nocookie.com/embed/${media.videoId}?autoplay=1&enablejsapi=1&start=${elapsed}&origin=${encodeURIComponent(location.origin)}`;
+      } else {
+        el.referrerPolicy = 'no-referrer';
+        if (media.type === 'video') {
+          el.controls = el.autoplay = el.playsInline = true;
+          el.addEventListener('loadedmetadata', () => {
+            el.currentTime = elapsed;
+            reportDuration(item.id, el.duration);
+          });
+        } else el.alt = item.title;
+        el.addEventListener('error', () => toast('Cannot load this link.'));
+        el.src = media.url;
+      }
+      player = el;
+      monitorScreen.replaceChildren(el);
+      applyVolume();
+    }
+
+    function timeText(item) {
+      const added = new Date(item.addedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      let end = item.durationSec ? `${Math.round(item.durationSec)}s long` : 'length unknown';
+      if (item === currentItem() && tv.endsAt) {
+        const left = Math.max(0, Math.ceil((tv.endsAt - serverNow()) / 1000));
+        end = item.type === 'image'
+          ? `0:0${Math.min(left, 9)} left`
+          : `ends ~${new Date(tv.endsAt - clockOffset).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      }
+      return `${item.addedByName}, ${added} · ${end}`;
+    }
+
+    function renderQueue() {
+      const icons = { youtube: '▶️', video: '🎞️', image: '🖼️' };
+      $('queueList').replaceChildren(...(tv ? tv.queue : []).map((item, i) => {
+        const li = document.createElement('li');
+        li.className = 'flex items-center gap-2 rounded-lg bg-white/90 px-3 py-1.5 text-slate-700';
+        const badge = document.createElement('b');
+        badge.textContent = i === tv.currentIndex ? '▶ NOW PLAYING' : `#${i + 1}`;
+        const info = document.createElement('div');
+        info.className = 'min-w-0 flex-1';
+        info.style.overflowWrap = 'anywhere';
+        const link = document.createElement('a');
+        link.href = parseMedia(item.url)?.url || '#';
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = `${icons[item.type]} ${item.title}`;
+        const time = document.createElement('div');
+        time.className = 'queue-time opacity-70';
+        time.textContent = timeText(item);
+        info.append(link, time);
+        li.append(badge, info);
+        if (item.addedById === myId || iAmHead()) {
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.textContent = 'Remove';
+          remove.className = 'font-bold text-rose-600';
+          remove.onclick = () => send({ type: 'queueRemove', id: item.id });
+          li.append(remove);
+        }
+        return li;
+      }));
+    }
+
+    setInterval(() => {
+      document.querySelectorAll('.queue-time').forEach((el, i) => {
+        if (tv?.queue[i]) el.textContent = timeText(tv.queue[i]);
+      });
+    }, 1000);
+
+    function renderMonitor(monitor, now) {
+      tv = monitor;
+      if (now) clockOffset = now - Date.now();
+      if (tv) {
+        $('tvMuteBtn').textContent = tv.muted ? '🔇 TV muted' : '🔊 TV on';
+        $('loopBtn').textContent = tv.loop ? '🔁 Loop on' : '🔁 Loop off';
+        $('volumeInput').value = tv.volume;
+      }
+      renderScreen();
+      renderQueue();
+    }
+
+    function setAlarm(alarm) {
+      const active = Boolean(alarm && alarm.active);
+      alarmById = active ? alarm.byId : null;
+      ['alarmLayer', 'alarmBanner'].forEach((id) => $(id).classList.toggle('hidden', !active));
+      $('roomView').classList.toggle('alarm', active);
+      clearInterval(sirenTimer);
+      if (!active) return;
+      $('alarmText').textContent = `🚨 FIRE ALARM pulled by ${alarm.triggeredByName}!`;
+      $('alarmResetBtn').classList.toggle('hidden', !(iAmHead() || alarmById === myId));
+      let high = false;
+      sirenTimer = setInterval(() => {
+        const ctx = !isMuted && getAudioContext();
+        high = !high;
+        if (ctx) playTone(ctx, high ? 960 : 720, ctx.currentTime, 0.38, 0.12);
+      }, 400);
+    }
+
+    $('mediaShowBtn').onclick = () => {
+      const url = $('mediaInput').value.trim();
+      if (!parseMedia(url)) return toast('That link is not allowed. Use a public http or https link.');
+      send({ type: 'queueAdd', url, title: $('titleInput').value });
+      $('mediaInput').value = $('titleInput').value = '';
+    };
+    $('nextBtn').onclick = () => currentItem() && send({ type: 'next', id: currentItem().id });
+    $('tvMuteBtn').onclick = () => tv && send({ type: 'monitorSet', muted: !tv.muted });
+    $('loopBtn').onclick = () => tv && send({ type: 'monitorSet', loop: !tv.loop });
+    $('volumeInput').onchange = (e) => send({ type: 'monitorSet', volume: Number(e.target.value) });
+    $('fireBtn').onclick = () => send({ type: 'fireAlarm' });
+    $('alarmResetBtn').onclick = () => send({ type: 'resetAlarm' });
+
     function seatLeft(seat) {
       return `${12.5 + seat * 25}%`;
     }
@@ -1200,6 +1416,8 @@
       lobbyScreen.classList.add('flex');
       roomView.classList.add('hidden');
       clearPeople();
+      renderMonitor(null);
+      setAlarm(null);
       roomState = null;
     }
 
@@ -1348,10 +1566,11 @@
         button.innerHTML = `
           <span>
             <span class="block font-semibold text-slate-800">Room ${room.id}</span>
-            <span class="block text-xs text-slate-500 mt-0.5">${names}</span>
+            <span class="room-names block text-xs text-slate-500 mt-0.5" style="overflow-wrap:anywhere"></span>
           </span>
           <span class="text-sm font-bold text-slate-600">${room.count}/${room.max}</span>
         `;
+        button.querySelector('.room-names').textContent = names;
         button.addEventListener('click', () => {
           lobbyError.classList.add('hidden');
           send({ type: 'join', roomId: room.id, name: myName });
@@ -1366,6 +1585,7 @@
       syncAc(roomState.ac, previous);
       renderPeople(roomState.people, message.arriveId, message.leaveId);
       renderLock();
+      renderMonitor(roomState.monitor, roomState.serverNow);
     }
 
     const WS_URL = 'wss://ac-simulator.onrender.com';
@@ -1381,6 +1601,7 @@
           showRoom();
           applyRoom(message);
         }
+        if (message.type === 'fireAlarm') setAlarm(message);
         if (message.type === 'left') showLobby();
         if (message.type === 'error') {
           if (screen === 'room' && message.message.includes('broken')) {
@@ -1388,6 +1609,7 @@
             return;
           }
           if (screen !== 'room') showLobbyError(message.message);
+          else toast(message.message);
         }
       });
       socket.addEventListener('close', () => {

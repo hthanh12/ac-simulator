@@ -27,6 +27,11 @@ function makeRoom(id) {
   return {
     id,
     ac: freshAc(),
+    monitor: freshMonitor(),
+    timer: null,
+    alarm: null,
+    alarmTimer: null,
+    alarmAt: 0,
     locked: true,
     hostId: null,
     people: [],
@@ -41,6 +46,8 @@ function publicRoom(room) {
   return {
     id: room.id,
     ac: room.ac,
+    monitor: room.monitor,
+    serverNow: Date.now(),
     locked: room.locked,
     hostId: room.hostId,
     people: room.people.map((person) => ({
@@ -80,9 +87,110 @@ function broadcastRoom(room, extra = {}) {
   for (const client of room.clients.values()) send(client, payload);
 }
 
-function cleanName(value) {
+function cleanText(value, max) {
   if (typeof value !== 'string') return '';
-  return value.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 20);
+  return value.replace(/\s+/g, ' ').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, max);
+}
+const cleanName = (value) => cleanText(value, 20);
+
+function freshMonitor() {
+  return { queue: [], currentIndex: 0, volume: 80, muted: false, loop: false, startedAt: null, endsAt: null };
+}
+
+function parseMedia(raw) {
+  if (typeof raw !== 'string' || raw.length > 500) return null;
+  let url;
+  try { url = new URL(raw.trim()); } catch { return null; }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
+  const host = url.hostname.replace(/\.$/, '');
+  if (host.startsWith('[') || /(^|\.)(localhost|local)$/.test(host)
+    || /^(0|10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(host)) return null;
+  const yt = host.replace(/^(www|m|music)\./, '');
+  let id = null;
+  if (yt === 'youtu.be') id = url.pathname.slice(1);
+  if (yt === 'youtube.com') id = url.searchParams.get('v') || (url.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/) || [])[1];
+  if (id) return /^[a-zA-Z0-9_-]{11}$/.test(id) ? { type: 'youtube', url: url.href, videoId: id } : null;
+  return { type: /\.(mp4|webm|ogg)$/i.test(url.pathname) ? 'video' : 'image', url: url.href };
+}
+
+// Starts the current item. Images get 5s; videos wait for a client to report the duration.
+function play(room) {
+  const m = room.monitor;
+  clearTimeout(room.timer);
+  const item = m.queue[m.currentIndex];
+  m.startedAt = item ? Date.now() : null;
+  m.endsAt = null;
+  if (item && item.durationSec) schedule(room, item.durationSec);
+}
+
+function schedule(room, seconds) {
+  const m = room.monitor;
+  m.endsAt = m.startedAt + seconds * 1000;
+  clearTimeout(room.timer);
+  room.timer = setTimeout(() => { advance(room); broadcastRoom(room); }, Math.max(0, m.endsAt - Date.now()));
+}
+
+// Finished items leave the queue unless loop is on.
+function advance(room) {
+  const m = room.monitor;
+  if (m.loop) m.currentIndex = (m.currentIndex + 1) % (m.queue.length || 1);
+  else m.queue.splice(m.currentIndex, 1);
+  if (m.currentIndex >= m.queue.length) m.currentIndex = 0;
+  play(room);
+}
+
+function handleMonitor(ws, room, message) {
+  const m = room.monitor;
+  const fail = (text) => send(ws, { type: 'error', message: text });
+  const current = m.queue[m.currentIndex];
+  if (message.type === 'queueAdd') {
+    const media = parseMedia(message.url);
+    if (!media) return fail('That link is not allowed. Use a public http or https link.');
+    if (m.queue.filter((q) => q.addedById === ws.id).length >= 2) return fail('You already have 2 links in the queue.');
+    m.queue.push({
+      ...media,
+      id: `q${nextId++}`,
+      title: cleanText(message.title, 80) || media.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 80),
+      addedById: ws.id,
+      addedByName: ws.name,
+      addedAt: Date.now(),
+      durationSec: media.type === 'image' ? 5 : null,
+    });
+    if (m.queue.length === 1) play(room);
+  } else if (message.type === 'queueRemove') {
+    const i = m.queue.findIndex((q) => q.id === message.id);
+    if (i < 0) return;
+    if (m.queue[i].addedById !== ws.id && room.hostId !== ws.id) return fail('You can only remove your own links.');
+    const wasCurrent = i === m.currentIndex;
+    m.queue.splice(i, 1);
+    if (i < m.currentIndex) m.currentIndex -= 1;
+    if (m.currentIndex >= m.queue.length) m.currentIndex = 0;
+    if (wasCurrent) play(room);
+  } else if (message.type === 'duration') {
+    const sec = Number(message.durationSec);
+    if (!current || current.id !== message.id || current.durationSec || !(sec >= 1 && sec <= 21600)) return;
+    current.durationSec = sec;
+    schedule(room, sec);
+  } else {
+    if (room.locked && room.hostId !== ws.id) return fail('Only the room head can control the TV.');
+    if (message.type === 'next') {
+      if (!current || message.id !== current.id) return;
+      advance(room);
+    } else {
+      const v = Number(message.volume);
+      if (message.volume !== undefined && v >= 0 && v <= 100) m.volume = Math.round(v);
+      if (typeof message.muted === 'boolean') m.muted = message.muted;
+      if (typeof message.loop === 'boolean') m.loop = message.loop;
+    }
+  }
+  broadcastRoom(room);
+}
+
+function setAlarm(room, alarm) {
+  clearTimeout(room.alarmTimer);
+  room.alarm = alarm;
+  for (const client of room.clients.values()) send(client, { type: 'fireAlarm', active: Boolean(alarm), ...alarm });
+  if (alarm) room.alarmTimer = setTimeout(() => setAlarm(room, null), 8000);
 }
 
 function freeSeat(room) {
@@ -96,6 +204,10 @@ function freeSeat(room) {
 function resetRoomIfEmpty(room) {
   if (room.people.length > 0) return;
   room.ac = freshAc();
+  clearTimeout(room.timer);
+  clearTimeout(room.alarmTimer);
+  room.monitor = freshMonitor();
+  room.alarm = null;
   room.locked = true;
   room.hostId = null;
 }
@@ -199,6 +311,7 @@ function handleMessage(ws, raw) {
       room.locked = true;
     }
     broadcastRoom(room, { arriveId: person.id });
+    if (room.alarm) send(ws, { type: 'fireAlarm', active: true, ...room.alarm });
     broadcastLobby();
     return;
   }
@@ -223,6 +336,27 @@ function handleMessage(ws, raw) {
     }
     const changed = JSON.stringify(room.ac) !== before;
     broadcastRoom(room, { action: message.action, actorId: ws.id, changed });
+    return;
+  }
+
+  const here = rooms[ws.roomId];
+  if (!here) return;
+  if (['queueAdd', 'queueRemove', 'duration', 'next', 'monitorSet'].includes(message.type)) {
+    handleMonitor(ws, here, message);
+    return;
+  }
+  if (message.type === 'fireAlarm') {
+    const wait = 10000 - (Date.now() - here.alarmAt);
+    if (wait > 0) {
+      send(ws, { type: 'error', message: `Alarm is cooling down (${Math.ceil(wait / 1000)}s).` });
+      return;
+    }
+    here.alarmAt = Date.now();
+    setAlarm(here, { triggeredByName: ws.name, byId: ws.id });
+    return;
+  }
+  if (message.type === 'resetAlarm') {
+    if (here.alarm && (here.hostId === ws.id || here.alarm.byId === ws.id)) setAlarm(here, null);
     return;
   }
 
@@ -254,12 +388,13 @@ const server = http.createServer((req, res) => {
 
 const ALLOWED_ORIGINS = [
   'https://hthanh12.github.io',
+  // 'https://ac-simulator.onrender.com',
   // 'http://localhost:3000',
 ];
 
 const wss = new WebSocketServer({
   server,
-  maxPayload: 1024, // 1KB
+  maxPayload: 2048,
   verifyClient: (info, done) => {
     const origin = info.origin || '';
     if (!origin || ALLOWED_ORIGINS.includes(origin)) return done(true);
@@ -275,7 +410,14 @@ wss.on('connection', (ws) => {
   send(ws, { type: 'hello', id: ws.id });
   send(ws, { type: 'lobby', rooms: lobbySnapshot() });
 
-  ws.on('message', (data) => handleMessage(ws, data.toString()));
+  let windowStart = 0;
+  let count = 0;
+  ws.on('error', () => {}); // e.g. oversized payload; the socket closes itself
+  ws.on('message', (data) => {
+    const now = Date.now();
+    if (now - windowStart >= 1000) { windowStart = now; count = 0; }
+    if (++count <= 10) handleMessage(ws, data.toString());
+  });
   ws.on('close', () => {
     sockets.delete(ws);
     if (ws.roomId) removeFromRoom(ws);
