@@ -391,6 +391,140 @@
     .room-bg.night-mode .remote-key:hover {
       background-color: #475569;
     }
+
+    .remote-body.locked-out .remote-btn {
+      pointer-events: none;
+      opacity: 0.4;
+    }
+
+    .seat-stage {
+      height: 168px;
+    }
+
+    .chair {
+      position: absolute;
+      bottom: 10px;
+      width: 52px;
+      height: 22px;
+      margin-left: -26px;
+      border-radius: 8px 8px 5px 5px;
+      background: linear-gradient(180deg, #e2e8f0 0%, #94a3b8 100%);
+      box-shadow: 0 9px 0 #64748b;
+    }
+
+    .chair::before {
+      content: '';
+      position: absolute;
+      left: 5px;
+      right: 5px;
+      top: -18px;
+      height: 20px;
+      border-radius: 7px 7px 2px 2px;
+      background: linear-gradient(180deg, #cbd5e1 0%, #94a3b8 100%);
+    }
+
+    .room-bg.night-mode .chair,
+    .room-bg.night-mode .chair::before {
+      background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
+      box-shadow: 0 9px 0 #0f172a;
+    }
+
+    .person {
+      position: absolute;
+      bottom: 28px;
+      width: 72px;
+      margin-left: -36px;
+      left: -18%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transition: left 1.15s cubic-bezier(0.22, 1, 0.36, 1), bottom 0.4s ease;
+      z-index: 2;
+    }
+
+    .person-name {
+      max-width: 76px;
+      margin-bottom: 4px;
+      padding: 1px 6px;
+      overflow: hidden;
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 1.3;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      color: #334155;
+      background: rgba(255, 255, 255, 0.82);
+      border-radius: 999px;
+    }
+
+    .room-bg.night-mode .person-name {
+      color: #e2e8f0;
+      background: rgba(15, 23, 42, 0.72);
+    }
+
+    .person-head {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      background: #fdba74;
+      border: 2px solid rgba(15, 23, 42, 0.12);
+      box-shadow: inset 0 -3px 0 rgba(234, 88, 12, 0.18);
+    }
+
+    .person-body {
+      width: 28px;
+      height: 24px;
+      margin-top: -3px;
+      border-radius: 9px 9px 7px 7px;
+      background: var(--shirt, #38bdf8);
+    }
+
+    .person-legs {
+      display: flex;
+      gap: 5px;
+      height: 18px;
+    }
+
+    .person-leg {
+      width: 5px;
+      height: 16px;
+      border-radius: 999px;
+      background: #475569;
+      transform-origin: top center;
+    }
+
+    .person.walking .person-leg.left {
+      animation: step 0.28s ease-in-out infinite alternate;
+    }
+
+    .person.walking .person-leg.right {
+      animation: step 0.28s ease-in-out infinite alternate-reverse;
+    }
+
+    .person.sitting {
+      bottom: 22px;
+    }
+
+    .person.sitting .person-legs {
+      height: 8px;
+    }
+
+    .person.sitting .person-leg {
+      height: 11px;
+    }
+
+    .person.sitting .person-leg.left {
+      transform: rotate(74deg);
+    }
+
+    .person.sitting .person-leg.right {
+      transform: rotate(-74deg);
+    }
+
+    @keyframes step {
+      from { transform: rotate(24deg); }
+      to { transform: rotate(-24deg); }
+    }
   </style>
 </head>
 <body class="room-bg min-h-screen flex flex-col items-center justify-between py-8 sm:py-10 px-4 overflow-x-hidden select-none">
@@ -398,20 +532,74 @@
   <!-- Soft Moonlight Ambient Glow -->
   <div class="moon-glow fixed inset-0 z-0"></div>
 
+  <div id="nameScreen" class="fixed inset-0 z-40 flex items-center justify-center px-4">
+    <div class="w-full max-w-sm rounded-3xl bg-white/90 border border-white shadow-xl p-6 flex flex-col gap-4">
+      <div>
+        <p class="text-xs font-semibold tracking-[0.18em] uppercase text-sky-500">AirCool</p>
+        <h1 class="text-2xl font-bold text-slate-800 mt-1">Who is sitting down?</h1>
+        <p class="text-sm text-slate-500 mt-1">Type a name, then pick a room.</p>
+      </div>
+      <input
+        id="nameInput"
+        type="text"
+        maxlength="20"
+        placeholder="Your name"
+        autocomplete="nickname"
+        class="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-slate-800 outline-none focus:ring-2 focus:ring-sky-300"
+      />
+      <div class="flex gap-2">
+        <button id="randomNameBtn" type="button" class="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-white">
+          Random name
+        </button>
+        <button id="continueBtn" type="button" disabled class="flex-1 rounded-2xl bg-sky-500 px-4 py-3 text-sm font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed hover:bg-sky-400">
+          Continue
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="lobbyScreen" class="fixed inset-0 z-40 hidden items-center justify-center px-4">
+    <div class="w-full max-w-lg rounded-3xl bg-white/90 border border-white shadow-xl p-6 flex flex-col gap-4">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <p class="text-xs font-semibold tracking-[0.18em] uppercase text-sky-500">Lobby</p>
+          <h1 class="text-2xl font-bold text-slate-800 mt-1">Pick a room</h1>
+          <p id="lobbyHello" class="text-sm text-slate-500 mt-1"></p>
+        </div>
+        <button id="changeNameBtn" type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 hover:bg-white">
+          Change name
+        </button>
+      </div>
+      <p id="lobbyError" class="hidden text-sm font-medium text-red-600"></p>
+      <div id="roomList" class="grid gap-3"></div>
+    </div>
+  </div>
+
+  <div id="roomView" class="hidden relative z-10 w-full flex-1 flex flex-col items-center justify-between">
+
   <!-- Top Utility Bar -->
   <div class="relative z-20 w-full max-w-xl flex items-center justify-between text-xs font-medium text-slate-500">
     <span id="ambientBadge" class="px-3 py-1 rounded-full bg-white/70 border border-slate-200/70 backdrop-blur-sm transition-colors duration-500">
       Room: Normal
     </span>
-    <button
-      id="soundToggleBtn"
-      type="button"
-      class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/70 hover:bg-white border border-slate-200/70 backdrop-blur-sm transition-all duration-300"
-      title="Toggle fan sound"
-    >
-      <span id="soundIcon">🔊</span>
-      <span id="soundLabel">Sound ON</span>
-    </button>
+    <div class="flex items-center gap-2">
+      <button
+        id="leaveBtn"
+        type="button"
+        class="px-3 py-1 rounded-full bg-white/70 hover:bg-white border border-slate-200/70 backdrop-blur-sm transition-all duration-300"
+      >
+        Leave room
+      </button>
+      <button
+        id="soundToggleBtn"
+        type="button"
+        class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/70 hover:bg-white border border-slate-200/70 backdrop-blur-sm transition-all duration-300"
+        title="Toggle fan sound"
+      >
+        <span id="soundIcon">🔊</span>
+        <span id="soundLabel">Sound ON</span>
+      </button>
+    </div>
   </div>
 
   <!-- Top Section: Wall-Mounted Air Conditioner -->
@@ -503,8 +691,22 @@
     </div>
   </div>
 
+  <div id="seatStage" class="seat-stage relative z-10 w-full max-w-xl">
+    <div id="chairLayer"></div>
+    <div id="peopleLayer" class="absolute inset-0"></div>
+  </div>
+
   <!-- Bottom Section: Detailed Realistic AC Remote Control -->
-  <div class="relative z-20 w-full max-w-[290px] remote-body rounded-[2rem] border border-white/80 p-5 flex flex-col gap-4 mb-2">
+  <div class="relative z-20 w-full max-w-[290px] flex flex-col gap-2 mb-2">
+    <button
+      id="lockBtn"
+      type="button"
+      class="hidden rounded-full bg-white/80 border border-slate-200 px-4 py-2 text-xs font-bold tracking-wide text-slate-700 hover:bg-white"
+    >
+      Unlock remote
+    </button>
+    <p id="lockHint" class="hidden text-center text-[11px] font-semibold text-slate-500"></p>
+  <div id="remoteBody" class="remote-body rounded-[2rem] border border-white/80 p-5 flex flex-col gap-4">
     
     <!-- Top IR Emitter Accent -->
     <div class="flex justify-center -mt-1 mb-0.5">
@@ -624,6 +826,8 @@
       AirCool Remote · Press 🌙 for Night Mode
     </div>
   </div>
+  </div>
+  </div>
 
   <script>
     // State
@@ -683,6 +887,22 @@
     const swingBtn = document.getElementById('swingBtn');
     const nightBtn = document.getElementById('nightBtn');
     const brokenBtn = document.getElementById('brokenBtn');
+    const nameScreen = document.getElementById('nameScreen');
+    const lobbyScreen = document.getElementById('lobbyScreen');
+    const roomView = document.getElementById('roomView');
+    const nameInput = document.getElementById('nameInput');
+    const randomNameBtn = document.getElementById('randomNameBtn');
+    const continueBtn = document.getElementById('continueBtn');
+    const lobbyHello = document.getElementById('lobbyHello');
+    const lobbyError = document.getElementById('lobbyError');
+    const roomList = document.getElementById('roomList');
+    const changeNameBtn = document.getElementById('changeNameBtn');
+    const leaveBtn = document.getElementById('leaveBtn');
+    const lockBtn = document.getElementById('lockBtn');
+    const lockHint = document.getElementById('lockHint');
+    const remoteBody = document.getElementById('remoteBody');
+    const chairLayer = document.getElementById('chairLayer');
+    const peopleLayer = document.getElementById('peopleLayer');
 
     /**
      * Initialize or resume the Web Audio API context safely on user interaction.
@@ -849,11 +1069,13 @@
         ambientBadge.textContent = '🌙 Night Mode · Sleep';
         ambientBadge.className = 'px-3 py-1 rounded-full bg-slate-800/80 text-slate-200 border border-slate-700 backdrop-blur-sm transition-colors duration-500';
         soundToggleBtn.className = 'flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700 backdrop-blur-sm transition-all duration-300';
+        leaveBtn.className = 'px-3 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700 backdrop-blur-sm transition-all duration-300';
         return;
       }
 
       ambientBadge.className = 'px-3 py-1 rounded-full bg-white/70 text-slate-600 border border-slate-200/70 backdrop-blur-sm transition-colors duration-500';
       soundToggleBtn.className = 'flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/70 hover:bg-white text-slate-600 border border-slate-200/70 backdrop-blur-sm transition-all duration-300';
+      leaveBtn.className = 'px-3 py-1 rounded-full bg-white/70 hover:bg-white text-slate-600 border border-slate-200/70 backdrop-blur-sm transition-all duration-300';
 
       if (!isOn) {
         body.style.background = 'linear-gradient(180deg, #f3f1ed 0%, #e6e2da 100%)';
@@ -934,71 +1156,305 @@
 
       updateRoomAmbient();
       updateFanSound();
+      if (roomState) {
+        const head = roomState.people.find((person) => person.id === roomState.hostId);
+        const who = roomState.hostId === myId ? 'You are head' : `Head: ${head ? head.name : '—'}`;
+        ambientBadge.textContent = `${ambientBadge.textContent} · Room ${roomState.id} · ${who}`;
+      }
     }
 
-    // Event Handlers
-    powerBtn.addEventListener('click', () => {
-      if (isBroken) {
+    let myId = null;
+    let myName = '';
+    let roomState = null;
+    let screen = 'name';
+    let socket = null;
+    const peopleEls = new Map();
+    const sitTimers = new Map();
+    const adjectives = ['Cool', 'Breezy', 'Sleepy', 'Chilly', 'Cozy', 'Misty', 'Quiet', 'Sunny', 'Icy', 'Soft'];
+    const nouns = ['Fan', 'Cloud', 'Breeze', 'Pillow', 'Pebble', 'Mango', 'Comet', 'Noodle', 'Dew', 'Lamp'];
+
+    function randomName() {
+      const adjective = adjectives[Math.floor(Math.random() * adjectives.length)];
+      const noun = nouns[Math.floor(Math.random() * nouns.length)];
+      return `${adjective} ${noun}`;
+    }
+
+    function seatLeft(seat) {
+      return `${12.5 + seat * 25}%`;
+    }
+
+    function showName() {
+      screen = 'name';
+      nameScreen.classList.remove('hidden');
+      nameScreen.classList.add('flex');
+      lobbyScreen.classList.add('hidden');
+      lobbyScreen.classList.remove('flex');
+      roomView.classList.add('hidden');
+    }
+
+    function showLobby() {
+      screen = 'lobby';
+      nameScreen.classList.add('hidden');
+      nameScreen.classList.remove('flex');
+      lobbyScreen.classList.remove('hidden');
+      lobbyScreen.classList.add('flex');
+      roomView.classList.add('hidden');
+      clearPeople();
+      roomState = null;
+    }
+
+    function showRoom() {
+      screen = 'room';
+      nameScreen.classList.add('hidden');
+      nameScreen.classList.remove('flex');
+      lobbyScreen.classList.add('hidden');
+      lobbyScreen.classList.remove('flex');
+      roomView.classList.remove('hidden');
+      lobbyError.classList.add('hidden');
+    }
+
+    function showLobbyError(message) {
+      lobbyError.textContent = message;
+      lobbyError.classList.remove('hidden');
+    }
+
+    function send(payload) {
+      if (socket && socket.readyState === 1) {
+        socket.send(JSON.stringify(payload));
+      }
+    }
+
+    function iAmHead() {
+      return Boolean(roomState && roomState.hostId === myId);
+    }
+
+    function canUseRemote() {
+      return Boolean(roomState && (!roomState.locked || iAmHead()));
+    }
+
+    function syncAc(ac, previous) {
+      isOn = ac.on;
+      temp = ac.temp;
+      modeIndex = ac.modeIndex;
+      fanIndex = ac.fanIndex;
+      isSwing = ac.swing;
+      isNightMode = ac.night;
+      isBroken = ac.broken;
+
+      if (previous && JSON.stringify(ac) !== JSON.stringify(previous)) {
+        if (ac.broken && !previous.broken) playAcBeep('error');
+        else if (!ac.broken && previous.broken) playAcBeep('on');
+        else if (ac.on !== previous.on) playAcBeep(ac.on ? 'on' : 'off');
+        else playAcBeep('click');
+        if (ac.on) ensureFanNoise();
+      }
+      renderUI();
+    }
+
+    function renderLock() {
+      if (!roomState) return;
+      const head = iAmHead();
+      lockBtn.classList.toggle('hidden', !head);
+      lockBtn.textContent = roomState.locked ? 'Unlock remote' : 'Lock remote';
+      const blocked = roomState.locked && !head;
+      remoteBody.classList.toggle('locked-out', blocked);
+      lockHint.classList.toggle('hidden', !blocked);
+      lockHint.textContent = blocked ? 'Only the room head can use the remote' : '';
+    }
+
+    function clearPeople() {
+      sitTimers.forEach((timer) => clearTimeout(timer));
+      sitTimers.clear();
+      peopleEls.forEach((el) => el.remove());
+      peopleEls.clear();
+    }
+
+    function personLabel(person) {
+      return person.id === roomState.hostId ? `${person.name} · Head` : person.name;
+    }
+
+    function createPerson(person) {
+      const el = document.createElement('div');
+      el.className = 'person';
+      el.dataset.id = person.id;
+      el.style.setProperty('--shirt', person.color);
+      el.innerHTML = `
+        <div class="person-name"></div>
+        <div class="person-head"></div>
+        <div class="person-body"></div>
+        <div class="person-legs">
+          <span class="person-leg left"></span>
+          <span class="person-leg right"></span>
+        </div>
+      `;
+      el.querySelector('.person-name').textContent = personLabel(person);
+      return el;
+    }
+
+    function renderPeople(people, arriveId, leaveId) {
+      if (leaveId && peopleEls.has(leaveId)) {
+        const leaving = peopleEls.get(leaveId);
+        clearTimeout(sitTimers.get(leaveId));
+        sitTimers.delete(leaveId);
+        leaving.classList.remove('sitting');
+        leaving.classList.add('walking');
+        requestAnimationFrame(() => {
+          leaving.style.left = '112%';
+        });
+        peopleEls.delete(leaveId);
+        setTimeout(() => leaving.remove(), 1200);
+      }
+
+      people.forEach((person) => {
+        let el = peopleEls.get(person.id);
+        if (!el) {
+          el = createPerson(person);
+          peopleLayer.appendChild(el);
+          peopleEls.set(person.id, el);
+          if (person.id === arriveId) {
+            el.classList.add('walking');
+            el.style.left = '-18%';
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() => {
+                el.style.left = seatLeft(person.seat);
+              });
+            });
+            sitTimers.set(person.id, setTimeout(() => {
+              if (!peopleEls.has(person.id)) return;
+              el.classList.remove('walking');
+              el.classList.add('sitting');
+            }, 1150));
+          } else {
+            el.style.left = seatLeft(person.seat);
+            el.classList.add('sitting');
+          }
+          return;
+        }
+        el.style.left = seatLeft(person.seat);
+        el.style.setProperty('--shirt', person.color);
+        el.querySelector('.person-name').textContent = personLabel(person);
+      });
+    }
+
+    function renderLobby(rooms) {
+      roomList.replaceChildren();
+      rooms.forEach((room) => {
+        const full = room.count >= room.max;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.disabled = full;
+        button.className = 'flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left hover:border-sky-300 disabled:opacity-45 disabled:cursor-not-allowed';
+        const names = room.names.length ? room.names.join(', ') : 'Empty — walk in and sit';
+        button.innerHTML = `
+          <span>
+            <span class="block font-semibold text-slate-800">Room ${room.id}</span>
+            <span class="block text-xs text-slate-500 mt-0.5">${names}</span>
+          </span>
+          <span class="text-sm font-bold text-slate-600">${room.count}/${room.max}</span>
+        `;
+        button.addEventListener('click', () => {
+          lobbyError.classList.add('hidden');
+          send({ type: 'join', roomId: room.id, name: myName });
+        });
+        roomList.appendChild(button);
+      });
+    }
+
+    function applyRoom(message) {
+      const previous = roomState ? { ...roomState.ac } : null;
+      roomState = message.room;
+      syncAc(roomState.ac, previous);
+      renderPeople(roomState.people, message.arriveId, message.leaveId);
+      renderLock();
+    }
+
+    function connect() {
+      const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
+      socket = new WebSocket(`${protocol}://${location.host}`);
+      socket.addEventListener('message', (event) => {
+        const message = JSON.parse(event.data);
+        if (message.type === 'hello') myId = message.id;
+        if (message.type === 'lobby') renderLobby(message.rooms);
+        if (message.type === 'room') {
+          showRoom();
+          applyRoom(message);
+        }
+        if (message.type === 'left') showLobby();
+        if (message.type === 'error') {
+          if (screen === 'room' && message.message.includes('broken')) {
+            playAcBeep('error');
+            return;
+          }
+          if (screen !== 'room') showLobbyError(message.message);
+        }
+      });
+      socket.addEventListener('close', () => {
+        if (screen === 'name') {
+          setTimeout(connect, 800);
+          return;
+        }
+        clearPeople();
+        roomState = null;
+        showLobby();
+        showLobbyError('Connection lost. Reconnecting…');
+        setTimeout(connect, 800);
+      });
+    }
+
+    function pressRemote(action) {
+      if (!canUseRemote()) return;
+      ensureFanNoise();
+      if (isBroken && action !== 'broken' && action !== 'night') {
         playAcBeep('error');
         return;
       }
-      ensureFanNoise();
-      isOn = !isOn;
-      playAcBeep(isOn ? 'on' : 'off');
-      renderUI();
+      send({ type: 'action', action });
+    }
+
+    for (let seat = 0; seat < 4; seat += 1) {
+      const chair = document.createElement('div');
+      chair.className = 'chair';
+      chair.style.left = seatLeft(seat);
+      chairLayer.appendChild(chair);
+    }
+
+    nameInput.addEventListener('input', () => {
+      continueBtn.disabled = nameInput.value.trim().length === 0;
     });
 
-    tempUpBtn.addEventListener('click', () => {
-      if (isBroken) { playAcBeep('error'); return; }
-      if (temp < 30) temp++;
-      playAcBeep('click');
-      renderUI();
+    randomNameBtn.addEventListener('click', () => {
+      nameInput.value = randomName();
+      continueBtn.disabled = false;
+      nameInput.focus();
     });
 
-    tempDownBtn.addEventListener('click', () => {
-      if (isBroken) { playAcBeep('error'); return; }
-      if (temp > 16) temp--;
-      playAcBeep('click');
-      renderUI();
+    continueBtn.addEventListener('click', () => {
+      myName = nameInput.value.trim();
+      if (!myName) return;
+      lobbyHello.textContent = `Hello, ${myName}. Three rooms, four seats each.`;
+      lobbyError.classList.add('hidden');
+      showLobby();
     });
 
-    modeBtn.addEventListener('click', () => {
-      if (isBroken) { playAcBeep('error'); return; }
-      modeIndex = (modeIndex + 1) % modes.length;
-      playAcBeep('click');
-      renderUI();
+    nameInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !continueBtn.disabled) continueBtn.click();
     });
 
-    fanBtn.addEventListener('click', () => {
-      if (isBroken) { playAcBeep('error'); return; }
-      fanIndex = (fanIndex + 1) % fanSpeeds.length;
-      playAcBeep('click');
-      renderUI();
+    changeNameBtn.addEventListener('click', showName);
+    leaveBtn.addEventListener('click', () => send({ type: 'leave' }));
+    lockBtn.addEventListener('click', () => {
+      if (!iAmHead()) return;
+      send({ type: 'setLock', locked: !roomState.locked });
     });
 
-    swingBtn.addEventListener('click', () => {
-      if (isBroken) { playAcBeep('error'); return; }
-      isSwing = !isSwing;
-      playAcBeep('click');
-      renderUI();
-    });
-
-    nightBtn.addEventListener('click', () => {
-      isNightMode = !isNightMode;
-      playAcBeep('click');
-      renderUI();
-    });
-
-    brokenBtn.addEventListener('click', () => {
-      isBroken = !isBroken;
-      if (isBroken) {
-        isOn = false;
-        playAcBeep('error');
-      } else {
-        playAcBeep('on');
-      }
-      renderUI();
-    });
+    powerBtn.addEventListener('click', () => pressRemote('power'));
+    tempUpBtn.addEventListener('click', () => pressRemote('tempUp'));
+    tempDownBtn.addEventListener('click', () => pressRemote('tempDown'));
+    modeBtn.addEventListener('click', () => pressRemote('mode'));
+    fanBtn.addEventListener('click', () => pressRemote('fan'));
+    swingBtn.addEventListener('click', () => pressRemote('swing'));
+    nightBtn.addEventListener('click', () => pressRemote('night'));
+    brokenBtn.addEventListener('click', () => pressRemote('broken'));
 
     soundToggleBtn.addEventListener('click', () => {
       isMuted = !isMuted;
@@ -1007,8 +1463,8 @@
       updateFanSound();
     });
 
-    // Initial render
     renderUI();
+    connect();
   </script>
 </body>
 </html>
