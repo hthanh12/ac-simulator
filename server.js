@@ -252,7 +252,20 @@ const server = http.createServer((req, res) => {
   });
 });
 
-const wss = new WebSocketServer({ server });
+const ALLOWED_ORIGINS = [
+  'https://hthanh12.github.io',
+  // 'http://localhost:3000',
+];
+
+const wss = new WebSocketServer({
+  server,
+  maxPayload: 1024, // 1KB
+  verifyClient: (info, done) => {
+    const origin = info.origin || '';
+    if (!origin || ALLOWED_ORIGINS.includes(origin)) return done(true);
+    return done(false, 403, 'Forbidden');
+  },
+});
 
 wss.on('connection', (ws) => {
   ws.id = `p${nextId}`;

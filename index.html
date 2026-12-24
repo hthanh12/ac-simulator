@@ -1368,9 +1368,11 @@
       renderLock();
     }
 
+    const WS_URL = 'wss://ac-simulator.onrender.com';
     function connect() {
       const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
-      socket = new WebSocket(`${protocol}://${location.host}`);
+      const wsUrl = WS_URL || `${protocol}://${location.host}`;
+      socket = new WebSocket(wsUrl);
       socket.addEventListener('message', (event) => {
         const message = JSON.parse(event.data);
         if (message.type === 'hello') myId = message.id;
