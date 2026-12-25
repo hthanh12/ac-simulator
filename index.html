@@ -413,6 +413,21 @@
       z-index: 3;
     }
 
+    #peopleLayer { pointer-events: none; }
+    #chairLayer .chair { cursor: pointer; }
+    .person.idle { opacity: .65; }
+    .person.idle::after { content: '💤 zzz'; position: absolute; top: -18px; left: 50%; animation: floatUp 2s infinite; }
+    .emote { position: absolute; top: -24px; left: 25%; font-size: 24px; animation: floatUp 2.5s forwards; }
+    @keyframes floatUp { to { transform: translateY(-30px); opacity: 0; } }
+    .spark { position: absolute; top: 40%; z-index: 40; pointer-events: none; animation: floatUp .6s forwards; }
+    #acUnit.bucket .water-puddle { animation-play-state: paused !important; }
+    #acUnit.bucket::after { content: '🪣'; position: absolute; left: 46%; bottom: -36px; font-size: 32px; z-index: 20; }
+    #acUnit.worse { animation: worse .12s linear infinite; }
+    #acUnit.worse .water-drop, #acUnit.worse .water-stream { animation-duration: .3s !important; }
+    @keyframes worse { 25% { transform: translateX(-7px); } 75% { transform: translateX(7px); } }
+    .party button { border-radius: 9999px; background: #fff; border: 1px solid #e2e8f0; padding: 6px 12px; font-weight: 700; color: #334155; }
+    .party button[aria-pressed="true"] { background: #0284c7; color: #fff; }
+
     #alarmLayer { background: #dc2626; opacity: 0; animation: strobe .8s steps(2) infinite; }
     @keyframes strobe { 50% { opacity: .35; } }
     .alarm .person.sitting { animation: panic .25s ease-in-out infinite alternate; }
@@ -720,6 +735,26 @@
     <button id="alarmResetBtn" type="button" class="ml-2 rounded-full bg-white px-3 py-1 text-xs text-red-700">Reset alarm</button>
   </div>
   <div id="toast" role="status" class="hidden fixed bottom-4 inset-x-4 z-50 mx-auto max-w-sm rounded-xl bg-slate-900 p-3 text-center text-sm text-white"></div>
+
+  <div class="party relative z-20 flex flex-wrap justify-center gap-2 text-xs max-w-xl">
+    <div id="repairPanel" class="hidden w-full flex flex-wrap justify-center items-center gap-2">
+      <progress id="repairBar" max="10" value="0"></progress><span id="repairText" class="font-bold text-rose-500"></span>
+      <button type="button" data-send="fixTap">🔧 Fix AC</button>
+      <button type="button" data-send="slapAc">👋 Slap the Side</button>
+      <button type="button" data-send="toggleBucket" id="bucketBtn"></button>
+    </div>
+    <button type="button" data-ambient="rain">🌧 Rain</button>
+    <button type="button" data-ambient="lofi">📻 Lo-fi</button>
+    <button type="button" data-ambient="thunder">⛈ Thunder</button>
+    <button type="button" data-send="powerOut">⚡ Power Out</button>
+    <button type="button" id="voteBtn">⏭ Vote Skip</button>
+    <button type="button" data-emote="🥶">🥶</button><button type="button" data-emote="🥵">🥵</button><button type="button" data-emote="🔥">🔥</button><button type="button" data-emote="😂">😂</button>
+  </div>
+  <div id="kwh" class="fixed left-2 bottom-2 z-20 rounded-full bg-slate-900/70 px-3 py-1 text-xs text-white">⚡ 0.00 kWh</div>
+  <div id="blackout" class="hidden fixed inset-0 bg-black flex flex-col items-center justify-center gap-4" style="z-index:45">
+    <span class="h-2 w-2 rounded-full bg-red-500 opacity-60"></span>
+    <span id="blackoutLcd" class="rounded-md bg-emerald-950 px-4 py-2 font-mono text-emerald-400"></span>
+  </div>
 
   <div id="seatStage" class="seat-stage relative z-10 w-full max-w-xl">
     <div id="chairLayer"></div>
@@ -1418,6 +1453,9 @@ function parseMedia(raw) {
       clearPeople();
       renderMonitor(null);
       setAlarm(null);
+      applyExtras(null);
+      clearTimeout(blackoutTimer);
+      $('blackout').classList.add('hidden');
       roomState = null;
     }
 
@@ -1527,6 +1565,8 @@ function parseMedia(raw) {
         let el = peopleEls.get(person.id);
         if (!el) {
           el = createPerson(person);
+          el.dataset.seat = person.seat;
+          el.classList.toggle('idle', person.idle);
           peopleLayer.appendChild(el);
           peopleEls.set(person.id, el);
           if (person.id === arriveId) {
@@ -1547,6 +1587,17 @@ function parseMedia(raw) {
             el.classList.add('sitting');
           }
           return;
+        }
+        el.classList.toggle('idle', person.idle);
+        if (el.dataset.seat !== String(person.seat)) {
+          el.dataset.seat = person.seat;
+          clearTimeout(sitTimers.get(person.id));
+          el.classList.remove('sitting');
+          el.classList.add('walking');
+          sitTimers.set(person.id, setTimeout(() => {
+            el.classList.remove('walking');
+            el.classList.add('sitting');
+          }, 1150));
         }
         el.style.left = seatLeft(person.seat);
         el.style.setProperty('--shirt', person.color);
@@ -1586,9 +1637,116 @@ function parseMedia(raw) {
       renderPeople(roomState.people, message.arriveId, message.leaveId);
       renderLock();
       renderMonitor(roomState.monitor, roomState.serverNow);
+      applyExtras(roomState);
     }
 
-    const WS_URL = 'wss://ac-simulator.onrender.com';
+    let ambient = {}, soundNodes = {}, blackoutTimer = null, worseTimer = null;
+
+    function sfx(notes) {
+      const ctx = !isMuted && getAudioContext();
+      if (ctx) notes.forEach(([freq, delay, dur, vol]) => playTone(ctx, freq, ctx.currentTime + delay, dur, vol));
+    }
+
+    function noise(filterType, freq, volume, sample, seconds = 2, loop = true) {
+      const ctx = getAudioContext();
+      if (!ctx) return null;
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i += 1) data[i] = sample(i / data.length);
+      const source = ctx.createBufferSource();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      source.buffer = buffer;
+      source.loop = loop;
+      filter.type = filterType;
+      filter.frequency.value = freq;
+      gain.gain.value = volume;
+      source.connect(filter).connect(gain).connect(ctx.destination);
+      source.start();
+      return source;
+    }
+
+    const white = () => Math.random() * 2 - 1;
+    const BEDS = {
+      rain: () => noise('lowpass', 1800, 0.08, white),
+      lofi: () => noise('highpass', 900, 0.15, () => (Math.random() < 0.0004 ? white() : white() * 0.02)),
+      thunder: () => noise('lowpass', 160, 0.5, (t) => (t > 0.8 ? white() * (1 - t) * 5 : 0), 12),
+    };
+
+    function syncSound() {
+      Object.keys(BEDS).forEach((key) => {
+        const want = Boolean(ambient[key]) && !isMuted;
+        if (want && !soundNodes[key]) soundNodes[key] = BEDS[key]();
+        if (!want && soundNodes[key]) { soundNodes[key].stop(); delete soundNodes[key]; }
+      });
+    }
+
+    function applyExtras(room) {
+      ambient = room ? room.ambient : {};
+      syncSound();
+      document.querySelectorAll('[data-ambient]').forEach((b) => b.setAttribute('aria-pressed', Boolean(ambient[b.dataset.ambient])));
+      const repair = room && room.repair;
+      $('repairPanel').classList.toggle('hidden', !repair);
+      $('acUnit').classList.toggle('bucket', Boolean(repair?.bucketActive));
+      if (repair) {
+        $('repairBar').value = repair.progress;
+        $('repairText').textContent = `${repair.progress} / ${repair.target}`;
+        $('bucketBtn').textContent = repair.bucketActive ? '🪣 Remove Bucket' : '🪣 Place Bucket';
+      }
+      if (!room) return;
+      $('kwh').textContent = `⚡ ${room.kwh.toFixed(2)} kWh`;
+      $('voteBtn').textContent = `⏭ Vote Skip (${room.votes.length}/${Math.floor(room.people.length / 2) + 1})`;
+      $('voteBtn').setAttribute('aria-pressed', room.votes.includes(myId));
+    }
+
+    function playFx({ kind, text, id }) {
+      if (kind === 'emote') {
+        const span = document.createElement('span');
+        span.className = 'emote';
+        span.textContent = text;
+        peopleEls.get(id)?.appendChild(span);
+        setTimeout(() => span.remove(), 2500);
+        return;
+      }
+      if (text) toast(text);
+      if (kind === 'clank') {
+        sfx([[1900, 0, 0.06, 0.1], [1250, 0.03, 0.12, 0.08]]);
+        for (let i = 0; i < 5; i += 1) {
+          const spark = document.createElement('span');
+          spark.className = 'spark';
+          spark.textContent = '✨';
+          spark.style.left = `${20 + Math.random() * 60}%`;
+          $('acUnit').appendChild(spark);
+          setTimeout(() => spark.remove(), 600);
+        }
+      }
+      if (kind === 'fixed') sfx([[523, 0, 0.15, 0.12], [659, 0.12, 0.15, 0.12], [784, 0.24, 0.35, 0.12]]);
+      if (kind === 'worse') {
+        if (!isMuted) noise('lowpass', 700, 0.6, (t) => white() * (1 - t) ** 3, 0.25, false);
+        $('acUnit').classList.add('worse');
+        clearTimeout(worseTimer);
+        worseTimer = setTimeout(() => $('acUnit').classList.remove('worse'), 3000);
+      }
+      if (kind === 'blackout') {
+        $('blackoutLcd').textContent = `${roomState.ac.temp}°C`;
+        $('blackout').classList.remove('hidden');
+        sfx([[220, 0, 0.3, 0.1], [140, 0.25, 0.3, 0.08], [70, 0.5, 0.5, 0.06]]);
+        clearTimeout(blackoutTimer);
+        blackoutTimer = setTimeout(() => {
+          $('blackout').classList.add('hidden');
+          sfx([[2400, 0, 0.03, 0.2]]);
+        }, 6000);
+      }
+    }
+
+    document.querySelectorAll('[data-send]').forEach((b) => { b.onclick = () => send({ type: b.dataset.send }); });
+    document.querySelectorAll('[data-emote]').forEach((b) => { b.onclick = () => send({ type: 'emote', emote: b.dataset.emote }); });
+    document.querySelectorAll('[data-ambient]').forEach((b) => {
+      b.onclick = () => send({ type: 'setAmbient', key: b.dataset.ambient, on: !ambient[b.dataset.ambient] });
+    });
+    $('voteBtn').onclick = () => currentItem() && send({ type: 'voteSkip', id: currentItem().id });
+
+    const WS_URL = 'https://ac-simulator.onrender.com';
     function connect() {
       const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
       const wsUrl = WS_URL || `${protocol}://${location.host}`;
@@ -1602,6 +1760,8 @@ function parseMedia(raw) {
           applyRoom(message);
         }
         if (message.type === 'fireAlarm') setAlarm(message);
+        if (message.type === 'fx' && screen === 'room') playFx(message);
+        if (message.type === 'kwh') $('kwh').textContent = `⚡ ${message.kwh.toFixed(2)} kWh`;
         if (message.type === 'left') showLobby();
         if (message.type === 'error') {
           if (screen === 'room' && message.message.includes('broken')) {
@@ -1639,6 +1799,7 @@ function parseMedia(raw) {
       const chair = document.createElement('div');
       chair.className = 'chair';
       chair.style.left = seatLeft(seat);
+      chair.onclick = () => send({ type: 'swapSeat', seat });
       chairLayer.appendChild(chair);
     }
 
@@ -1685,6 +1846,7 @@ function parseMedia(raw) {
       soundIcon.textContent = isMuted ? '🔇' : '🔊';
       soundLabel.textContent = isMuted ? 'Muted' : 'Sound ON';
       updateFanSound();
+      syncSound();
     });
 
     renderUI();

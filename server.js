@@ -32,6 +32,8 @@ function makeRoom(id) {
     alarm: null,
     alarmTimer: null,
     alarmAt: 0,
+    ...freshExtras(),
+    powerAt: 0,
     locked: true,
     hostId: null,
     people: [],
@@ -48,6 +50,10 @@ function publicRoom(room) {
     ac: room.ac,
     monitor: room.monitor,
     serverNow: Date.now(),
+    repair: room.repair,
+    ambient: room.ambient,
+    votes: room.votes,
+    kwh: room.kwh,
     locked: room.locked,
     hostId: room.hostId,
     people: room.people.map((person) => ({
@@ -55,6 +61,7 @@ function publicRoom(room) {
       name: person.name,
       seat: person.seat,
       color: person.color,
+      idle: person.idle,
     })),
   };
 }
@@ -120,6 +127,7 @@ function play(room) {
   const item = m.queue[m.currentIndex];
   m.startedAt = item ? Date.now() : null;
   m.endsAt = null;
+  room.votes = [];
   if (item && item.durationSec) schedule(room, item.durationSec);
 }
 
@@ -193,6 +201,124 @@ function setAlarm(room, alarm) {
   if (alarm) room.alarmTimer = setTimeout(() => setAlarm(room, null), 8000);
 }
 
+function freshExtras() {
+  return { repair: null, ambient: { rain: false, lofi: false, thunder: false }, votes: [], kwh: 0, safeUntil: 0 };
+}
+
+const fx = (room, kind, text = '') => {
+  for (const client of room.clients.values()) send(client, { type: 'fx', kind, text });
+};
+
+function breakAc(room) {
+  room.ac.broken = true;
+  room.ac.on = false;
+  room.kwh = 0;
+  room.repair = { progress: 0, target: 10, lastSlapBy: null, bucketActive: false };
+  fx(room, 'broke', '⚠️ The AC overworked and broke! Team up to fix it!');
+}
+
+function fixAc(room, text) {
+  room.ac.broken = false;
+  room.repair = null;
+  room.kwh = 0;
+  room.safeUntil = Date.now() + 150000;
+  fx(room, 'fixed', text);
+}
+
+function checkVotes(room) {
+  const item = room.monitor.queue[room.monitor.currentIndex];
+  if (item && room.votes.length > room.people.length / 2) advance(room);
+}
+
+const COOLDOWNS = { fixTap: 250, slapAc: 1000, toggleBucket: 500, setAmbient: 300, powerOut: 1000, swapSeat: 1200, voteSkip: 500, emote: 800 };
+const EMOTES = ['🥶', '🥵', '🔥', '😂'];
+
+function handleExtra(ws, room, message) {
+  const { type } = message;
+  const now = Date.now();
+  if (now - (ws.last[type] || 0) < COOLDOWNS[type]) return;
+  ws.last[type] = now;
+  const person = room.people.find((p) => p.id === ws.id);
+  const repair = room.repair;
+
+  if (type === 'fixTap') {
+    if (!repair) return;
+    repair.progress += 1;
+    if (repair.progress >= repair.target) fixAc(room, '🔧 The team fixed the AC!');
+    else fx(room, 'clank');
+  } else if (type === 'slapAc') {
+    if (!repair) return;
+    repair.lastSlapBy = ws.name;
+    if (Math.random() < 0.5) fixAc(room, `👋 ${ws.name} slapped the AC and it worked!`);
+    else fx(room, 'worse', `👋 ${ws.name} slapped it... made it worse!`);
+  } else if (type === 'toggleBucket') {
+    if (!repair) return;
+    repair.bucketActive = !repair.bucketActive;
+  } else if (type === 'setAmbient') {
+    if (!Object.hasOwn(room.ambient, message.key) || typeof message.on !== 'boolean') return;
+    room.ambient[message.key] = message.on;
+  } else if (type === 'powerOut') {
+    if (now - room.powerAt < 30000) {
+      send(ws, { type: 'error', message: `Breaker is cooling down (${Math.ceil((30000 - now + room.powerAt) / 1000)}s).` });
+      return;
+    }
+    room.powerAt = now;
+    fx(room, 'blackout', `⚡ ${ws.name} tripped the breaker!`);
+  } else if (type === 'swapSeat') {
+    const { seat } = message;
+    if (!Number.isInteger(seat) || seat < 0 || seat >= MAX_PEOPLE || room.people.some((p) => p.seat === seat)) return;
+    person.seat = seat;
+  } else if (type === 'voteSkip') {
+    const item = room.monitor.queue[room.monitor.currentIndex];
+    if (!item || message.id !== item.id) return;
+    room.votes = room.votes.includes(ws.id) ? room.votes.filter((id) => id !== ws.id) : [...room.votes, ws.id];
+    checkVotes(room);
+  } else if (type === 'emote') {
+    if (!EMOTES.includes(message.emote)) return;
+    for (const client of room.clients.values()) send(client, { type: 'fx', kind: 'emote', id: ws.id, text: message.emote });
+  }
+  broadcastRoom(room);
+}
+
+// Any deliberate action wakes a person up.
+function touch(ws) {
+  const room = rooms[ws.roomId];
+  const person = room && room.people.find((p) => p.id === ws.id);
+  if (!person) return;
+  person.lastActiveAt = Date.now();
+  if (person.idle) {
+    person.idle = false;
+    broadcastRoom(room);
+  }
+}
+
+setInterval(() => {
+  for (const room of Object.values(rooms)) {
+    let changed = false;
+    for (const p of room.people) {
+      if (!p.idle && Date.now() - p.lastActiveAt > 60000) { p.idle = true; changed = true; }
+    }
+    if (changed) broadcastRoom(room);
+    const { on, broken, temp, fanIndex } = room.ac;
+    if (!on && room.kwh) room.kwh = 0;
+    else if (on && !broken) room.kwh += ((0.6 + (30 - temp) * 0.08) * (0.7 + fanIndex * 0.3)) / 3600;
+    else continue;
+    for (const client of room.clients.values()) send(client, { type: 'kwh', kwh: room.kwh });
+  }
+}, 1000);
+
+// Random overheat.
+setInterval(() => {
+  for (const room of Object.values(rooms)) {
+    const { on, broken, temp, fanIndex } = room.ac;
+    if (!room.people.length || !on || broken || Date.now() < room.safeUntil) continue;
+    if (Math.random() < (temp === 16 && fanIndex === 3 ? 0.07 : 0.025)) {
+      breakAc(room);
+      broadcastRoom(room);
+    }
+  }
+}, 17000);
+
 function freeSeat(room) {
   const taken = new Set(room.people.map((person) => person.seat));
   for (let seat = 0; seat < MAX_PEOPLE; seat += 1) {
@@ -208,6 +334,7 @@ function resetRoomIfEmpty(room) {
   clearTimeout(room.alarmTimer);
   room.monitor = freshMonitor();
   room.alarm = null;
+  Object.assign(room, freshExtras());
   room.locked = true;
   room.hostId = null;
 }
@@ -224,6 +351,8 @@ function removeFromRoom(ws, { leaving } = {}) {
     room.locked = true;
   }
   ws.roomId = null;
+  room.votes = room.votes.filter((id) => id !== ws.id);
+  if (room.votes.length) checkVotes(room);
   resetRoomIfEmpty(room);
   if (person) {
     broadcastRoom(room, { leaveId: person.id });
@@ -299,7 +428,9 @@ function handleMessage(ws, raw) {
       id: ws.id,
       name,
       seat,
-      color: COLORS[seat],
+      color: COLORS.find((c) => !room.people.some((p) => p.color === c)),
+      lastActiveAt: Date.now(),
+      idle: false,
     };
     const isFirst = room.people.length === 0;
     room.people.push(person);
@@ -329,6 +460,12 @@ function handleMessage(ws, raw) {
       return;
     }
     if (!ACTIONS.has(message.action)) return;
+    touch(ws);
+    if (message.action === 'broken') {
+      if (!room.ac.broken) breakAc(room);
+      broadcastRoom(room);
+      return;
+    }
     const before = JSON.stringify(room.ac);
     if (!applyAction(room.ac, message.action)) {
       send(ws, { type: 'error', message: 'The air conditioner is broken.' });
@@ -341,6 +478,11 @@ function handleMessage(ws, raw) {
 
   const here = rooms[ws.roomId];
   if (!here) return;
+  if (message.type !== 'duration') touch(ws);
+  if (Object.hasOwn(COOLDOWNS, message.type)) {
+    handleExtra(ws, here, message);
+    return;
+  }
   if (['queueAdd', 'queueRemove', 'duration', 'next', 'monitorSet'].includes(message.type)) {
     handleMonitor(ws, here, message);
     return;
@@ -406,6 +548,7 @@ wss.on('connection', (ws) => {
   ws.id = `p${nextId}`;
   nextId += 1;
   ws.roomId = null;
+  ws.last = {};
   sockets.add(ws);
   send(ws, { type: 'hello', id: ws.id });
   send(ws, { type: 'lobby', rooms: lobbySnapshot() });
